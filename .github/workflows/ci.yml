@@ -18,6 +18,66 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  store-image:
+    name: Published store image
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Compare the resulting merge with its base, not with a possibly stale PR branch.
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Check whether the Store image or version changed
+        id: store
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          base=$(git rev-parse HEAD^1)
+          test "$(git rev-parse HEAD^2)" = "$HEAD_SHA"
+          if git diff --quiet "$base" HEAD -- libre-glucose/config.yaml; then
+            echo 'Store manifest unchanged.'
+            exit 0
+          fi
+          python3 -m pip install --target "$RUNNER_TEMP/yamllint" \
+            --only-binary=:all: --require-hashes -r .github/requirements-yamllint.txt
+          git show "$base:libre-glucose/config.yaml" >"$RUNNER_TEMP/base-config.yaml"
+          PYTHONPATH="$RUNNER_TEMP/yamllint" python3 - "$RUNNER_TEMP/base-config.yaml" <<'PY'
+          import os
+          import sys
+          from pathlib import Path
+          import yaml
+
+          base, merged = (
+              yaml.safe_load(Path(path).read_text())
+              for path in (sys.argv[1], "libre-glucose/config.yaml")
+          )
+          changed = any(base.get(key) != merged.get(key) for key in ("version", "image"))
+          print("Store image or version changed." if changed else "Store image and version unchanged.")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              print(f"changed={str(changed).lower()}", file=output)
+          PY
+
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        if: steps.store.outputs.changed == 'true'
+        with:
+          cosign-release: v3.1.6
+
+      - name: Verify the signed Store image for this PR head
+        if: steps.store.outputs.changed == 'true'
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: bash scripts/verify-store-image.sh libre-glucose/config.yaml "$HEAD_SHA"
+
   addon-lint:
     name: Add-on linter
     runs-on: ubuntu-latest
@@ -73,7 +133,6 @@ jobs:
     permissions:
       contents: read
     steps:
-      # Docker-based action (frenck/action-yamllint) → audit policy.
       - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: audit
@@ -81,7 +140,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: frenck/action-yamllint@34b4bbcaeabedcfefad6adea8c5bbc42af0e2d47 # v1.5.0
+      - name: Run pinned yamllint
+        run: |
+          python3 -m pip install --target "$RUNNER_TEMP/yamllint" \
+            --only-binary=:all: --require-hashes -r .github/requirements-yamllint.txt
+          export PYTHONPATH="$RUNNER_TEMP/yamllint"
+          python3 -m yamllint --version
+          python3 -m yamllint --format github .
 
   hadolint:
     name: Dockerfile lint
@@ -111,7 +176,6 @@ jobs:
     permissions:
       contents: read
     steps:
-      # Docker-based action (ludeeus/action-shellcheck) → audit policy.
       - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: audit
@@ -119,13 +183,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ludeeus/action-shellcheck@00cae500b08a931fb5698e11e79bfbd38e612a38 # 2.0.0
-        env:
-          SHELLCHECK_OPTS: "-e SC1008"
-        with:
-          scandir: "."
-          ignore_paths: "translations .github .claude"
-          additional_files: libre-glucose/ingress-run
+      - name: Run pinned ShellCheck
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/shellcheck.tar.xz"
+          curl -fsSL -o "$archive" \
+            https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.linux.x86_64.tar.xz
+          printf '%s  %s\n' 28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754 "$archive" |
+            sha256sum --strict -c
+          tar -xJf "$archive" -C "$RUNNER_TEMP" shellcheck-v0.12.0/shellcheck
+          shellcheck="$RUNNER_TEMP/shellcheck-v0.12.0/shellcheck"
+          "$shellcheck" --version
+          git ls-files -z '*.sh' libre-glucose/ingress-run ':!.claude/**' ':!.github/**' |
+            xargs -0 "$shellcheck" -e SC1008
 
   apparmor-syntax:
     name: AppArmor profile syntax

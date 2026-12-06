@@ -61,6 +61,18 @@ if [ ! -f "book/custom.css" ] || ! grep -q '03A9F4' "book/custom.css"; then
     fail=1
 fi
 
+# mdBook ships theme assets at the site root, beside the font stylesheet.
+for asset in fonts.css Inter.woff2 JetBrainsMono.woff2 OFL.txt; do
+    if [ ! -s "book/fonts/$asset" ]; then
+        echo "FAIL: published fonts/$asset missing" >&2
+        fail=1
+    fi
+done
+if grep -Fq 'theme/fonts/fonts.css' book/index.html; then
+    echo "FAIL: HTML references the source path for the font stylesheet" >&2
+    fail=1
+fi
+
 # --- Assert: Docsify entry point removed (MIG-11) ---
 # Will be RED until plan 12-03 removes Docsify infrastructure files.
 if [ -f "index.html" ]; then

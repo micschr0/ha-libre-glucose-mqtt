@@ -110,17 +110,54 @@ jq '.llu_email = "" | .llu_password = "" | .llu_accounts = [
 mv "$tmp/options.json" "$tmp/data/options.json"
 start
 test "$(cat "$tmp/data/state/upgrade-marker")" = saved-state
-test -z "$(docker exec "$name-app" find /tmp -maxdepth 1 -name 'gluco-hub*' -print)"
+find_runtime_config() {
+    if [[ -z ${SMOKE_APPARMOR:-} ]]; then
+        docker exec "$name-app" find /tmp -maxdepth 1 -name 'gluco-hub*' -print
+    else
+        # Inspect the live mount from the host without giving the app directory access.
+        local pid
+        pid=$(docker inspect --format '{{.State.Pid}}' "$name-app")
+        sudo -n find "/proc/$pid/root/tmp" -maxdepth 1 -name 'gluco-hub*' -print
+    fi
+}
+runtime_config=$(find_runtime_config)
+if [[ -n "$runtime_config" ]]; then
+    echo "Temporary gluco-hub configuration remained on disk" >&2
+    exit 1
+fi
+docker exec "$name-app" touch /tmp/gluco-hub.smoke-fixture
+runtime_config=$(find_runtime_config)
+[[ "$runtime_config" == */gluco-hub.smoke-fixture ]]
+docker exec "$name-app" rm /tmp/gluco-hub.smoke-fixture
 docker logs "$name-app" >"$tmp/final.log" 2>&1
 docker rm -f "$name-app" >/dev/null
 
+expect_failure() {
+    local message=$1 log=$2
+    launch
+    test "$(timeout 20 docker wait "$name-app")" = 1
+    docker logs "$name-app" >"$tmp/$log.log" 2>&1
+    grep -q -F "$message" "$tmp/$log.log"
+    docker rm "$name-app" >/dev/null
+}
+
+jq '.topic_prefix = "synthetic-prefix\u0000value"' "$tmp/data/options.json" >"$tmp/options.json"
+mv "$tmp/options.json" "$tmp/data/options.json"
+expect_failure 'Invalid topic_prefix.' bad-prefix
+
+jq '.topic_prefix = "gluco-hub/saved" | .llu_accounts += [.llu_accounts[0]]' \
+    "$tmp/data/options.json" >"$tmp/options.json"
+mv "$tmp/options.json" "$tmp/data/options.json"
+expect_failure 'Duplicate source name in llu_accounts[].name.' duplicate
+
 docker stop "$name-peer" >/dev/null
-launch
-test "$(timeout 20 docker wait "$name-app")" = 1
-docker logs "$name-app" >"$tmp/no-mqtt.log" 2>&1
-grep -q -F 'MQTT service unavailable' "$tmp/no-mqtt.log"
+expect_failure 'MQTT service unavailable' no-mqtt
 if grep -Eq 'synthetic-old-password|synthetic .*password|synthetic-token' "$tmp/"*.log; then
     echo "Synthetic credentials leaked into logs" >&2
     exit 1
 fi
-echo "OK: full launcher, saved state, account modes, missing MQTT, Ingress ACL, Clock View and SSE"
+if grep -Eq 'synthetic-prefix|synthetic-home' "$tmp/bad-prefix.log" "$tmp/duplicate.log"; then
+    echo "The option diagnostics logged synthetic option values" >&2
+    exit 1
+fi
+echo "OK: full launcher, saved state, account modes, invalid options, missing MQTT, Ingress ACL, Clock View and SSE"

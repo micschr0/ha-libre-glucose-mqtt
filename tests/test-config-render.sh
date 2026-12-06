@@ -28,6 +28,9 @@ def render(values, expected_status=0):
     assert (result.returncode == 0) == (expected_status == 0)
     if expected_status:
         assert password not in result.stderr
+        if expected_status != 1:
+            assert result.returncode == expected_status
+            assert result.stderr == ""
         return None
     return tomllib.loads(result.stdout)
 
@@ -51,7 +54,9 @@ for saved_fields in (options, options | {"llu_email": "", "llu_password": ""}):
     assert multi["sink"]["mqtt"]["discovery_unit"] == "mmol"
 
 for saved_label in ('"test-account"', " 'test-account' ", " test-account "):
-    render(options | {"llu_accounts": [account, account | {"name": saved_label}]}, expected_status=1)
+    render(options | {"llu_accounts": [account, account | {"name": saved_label}]}, expected_status=20)
+for prefix in ("", "gluco-hub/+", "/gluco-hub", "gluco-hub/", "gluco\x00hub", "a" * 201):
+    render(options | {"topic_prefix": prefix}, expected_status=21)
 render(options | {"llu_accounts": [account | {"password": ""}]}, expected_status=1)
 render(options | {"llu_accounts": [account | {"name": "bad/name"}]}, expected_status=1)
 render(options | {"llu_email": "", "llu_password": ""}, expected_status=1)

@@ -40,6 +40,12 @@
       ],
       "groupName": "gluco-hub-upstream",
       "automerge": false
+    },
+    {
+      "description": "mdbook-admonish 1.20.0 uses the mdBook 0.4 preprocessor protocol.",
+      "matchDatasources": ["crate"],
+      "matchPackageNames": ["mdbook"],
+      "allowedVersions": "<0.5.0"
     }
   ],
   "customManagers": [

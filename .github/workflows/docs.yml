@@ -3,6 +3,15 @@ name: docs
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/docs.yml'
+      - 'book.toml'
+      - 'custom.css'
+      - 'src/**'
+      - 'theme/**'
+      - 'tests/test-mdbook-build.sh'
 
 # Deny-all by default; the deploy job opts into the narrowest token scope it
 # actually needs. Mirrors the hardening posture of ci.yml.
@@ -13,16 +22,16 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
-  deploy:
-    name: Deploy docs to gh-pages
+  check:
+    name: Build docs without deploying
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
-      contents: write   # narrowest scope for gh-pages push
+      contents: read
     steps:
-      # cargo install from crates.io + gh-pages push to github.com →
-      # egress blocked to GitHub and crates.io endpoints.
-      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+      - &harden-runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: block
           allowed-endpoints: >
@@ -34,18 +43,33 @@ jobs:
             index.crates.io:443
             static.crates.io:443
 
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Install mdbook
+      - &install-mdbook
+        name: Install mdBook and its preprocessor
         run: |
           # mdbook-admonish 1.20.0 requires the mdBook 0.4 preprocessor protocol.
           cargo install --version 0.4.52 --locked mdbook
           cargo install --version 1.20.0 --locked mdbook-admonish
-          mdbook-admonish install .
 
-      - run: mdbook build
+      - run: bash tests/test-mdbook-build.sh
+
+  deploy:
+    name: Deploy docs to gh-pages
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write   # narrowest scope for gh-pages push
+    steps:
+      - *harden-runner
+      - *checkout
+      - *install-mdbook
+
+      - run: bash tests/test-mdbook-build.sh
 
       - uses: JamesIves/github-pages-deploy-action@fa24774553152dd7873cd16ebd8d959b010c5445 # v4.9.0
         with:
