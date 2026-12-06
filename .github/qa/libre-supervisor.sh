@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-set -euo pipefail
+set -Eeuo pipefail
+trap 'printf "QA assertion failed at line %s\n" "$LINENO" >&2' ERR
 umask 077
 
 store=https://github.com/micschr0/ha-libre-glucose-mqtt
@@ -69,8 +70,7 @@ git archive "$candidate" libre-glucose | tar -xf - -C "$scratch"
 docker build --platform linux/amd64 --build-arg BUILD_ARCH=amd64 \
     --build-arg "BUILD_VERSION=$version" --label "org.opencontainers.image.revision=$candidate" \
     -t "$new" "$scratch/libre-glucose"
-candidate_id=$(docker image inspect --format '{{.Id}}' "$new")
-echo "Candidate $candidate, $new, image ID $candidate_id"
+echo "Candidate $candidate, $new"
 
 lab=$(docker create --privileged --network bridge -e SUPERVISOR_CHANNEL=stable \
     --volume /var/lib/docker --volume /var/lib/containerd --volume /mnt/supervisor --tmpfs /tmp "$dev")
@@ -160,12 +160,16 @@ inner run -d --name qa-registry --network qa-registry --ip "$registry_ip" \
     -e REGISTRY_HTTP_TLS_CERTIFICATE=/certs/cert.pem -e REGISTRY_HTTP_TLS_KEY=/certs/key.pem "$registry" >/dev/null
 retry docker exec "$lab" curl --cacert /tmp/registry/cert.pem -fsS "https://$registry_ip/v2/"
 docker save "$new" | docker exec -i "$lab" docker load
+candidate_id=$(inner image inspect --format '{{.Id}}' "$new")
+inner image inspect "$new" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' | grep -Fx "$candidate"
+echo "Candidate in the Supervisor daemon: $candidate_id"
 fixture_image="$registry_ip/${new#ghcr.io/}"
 inner tag "$new" "$fixture_image"
 inner push "$fixture_image"
 docker exec "$lab" bash -ec 'printf "%s ghcr.io\n" "$1" >>/etc/hosts' bash "$registry_ip"
 test "$(docker exec "$lab" curl --cacert /tmp/registry/cert.pem -fsS -o /dev/null -w '%{remote_ip}' https://ghcr.io/v2/)" = "$registry_ip"
 retry inner pull "$new"
+inner image inspect "$new" --format '{{.Id}}' | grep -Fx "$candidate_id"
 
 docker exec "$lab" git --git-dir=/mnt/supervisor/store.git update-ref refs/heads/main "$candidate"
 ha store reload
@@ -185,8 +189,9 @@ broker_connected() {
 }
 retry healthy
 retry broker_connected
-test "$(inner inspect --format '{{.Image}}' "app_$app")" = "$candidate_id"
-test "$(inner inspect --format '{{.AppArmorProfile}}' "app_$app")" = "$app"
+inner inspect --format '{{.Image}}' "app_$app" | grep -Fx "$candidate_id"
+inner inspect --format '{{.AppArmorProfile}}' "app_$app" | grep -Fx "$app"
+sudo grep -Fx "$app (enforce)" /sys/kernel/security/apparmor/profiles
 ha apps info "$app" --raw-json | jq -Se '.data.options | objects' >"$scratch/options-after.json"
 cmp "$scratch/options-before.json" "$scratch/options-after.json"
 test "$(inner exec "app_$app" cat /data/state/upgrade-marker)" = synthetic-persistence
@@ -201,9 +206,9 @@ JSON
 start_app
 retry healthy
 retry broker_connected
-test "$(inner inspect --format '{{.Image}}' "app_$app")" = "$candidate_id"
-test "$(inner inspect --format '{{.AppArmorProfile}}' "app_$app")" = "$app"
-test -z "$(inner exec "app_$app" find /data/state -maxdepth 1 -name upgrade-marker -print)"
+inner inspect --format '{{.Image}}' "app_$app" | grep -Fx "$candidate_id"
+inner inspect --format '{{.AppArmorProfile}}' "app_$app" | grep -Fx "$app"
+inner exec "app_$app" test ! -e /data/state/upgrade-marker
 app_ip=$(inner inspect -f '{{.NetworkSettings.Networks.hassio.IPAddress}}' "app_$app")
 test "$(inner exec hassio_supervisor curl -fsS "http://$app_ip:8080/healthz" | jq -r .status)" = ok
 inner exec hassio_supervisor curl -sSN -D - --max-time 25 "http://$app_ip:8080/clock/events" >"$scratch/events" ||
