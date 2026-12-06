@@ -64,11 +64,11 @@ jobs:
     steps:
       # Docker build + push to ghcr.io → audit policy (registry egress
       # is intrinsic to the job).
-      - uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: audit
 
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -92,21 +92,32 @@ jobs:
             echo "PLATFORM_PAIR=${PLATFORM//\//-}"
           } >> "$GITHUB_ENV"
 
+      - &install-buildx
+        name: Install pinned Buildx
+        run: |
+          image=docker.io/docker/buildx-bin:0.39.1@sha256:65035f720fc63f266620394a62edcde2318b3611ceb50b77af984578d011a0d6
+          container=$(docker create --entrypoint /buildx "$image")
+          trap 'docker rm "$container" >/dev/null' EXIT
+          install -d "$HOME/.docker/cli-plugins"
+          docker cp "$container:/buildx" "$HOME/.docker/cli-plugins/docker-buildx"
+          docker buildx version
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver-opts: image=docker.io/moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c
+
       - name: Build app on its native architecture
         if: github.event_name == 'pull_request'
         env:
           PLATFORM: ${{ matrix.platform }}
           HA_ARCH: ${{ matrix.ha_arch }}
         run: |
-          docker build --platform "$PLATFORM" --tag libre-glucose:smoke \
+          docker buildx build --load --platform "$PLATFORM" --tag libre-glucose:smoke \
             --build-arg "BUILD_ARCH=$HA_ARCH" --build-arg "BUILD_VERSION=$APP_VERSION" libre-glucose
-
-      - uses: docker/setup-buildx-action@bb05f3f5519dd87d3ba754cc423b652a5edd6d2c # v4.2.0
-        if: github.event_name != 'pull_request'
 
       - name: Log in to GHCR
         if: github.event_name != 'pull_request'
-        uses: docker/login-action@af1e73f918a031802d376d3c8bbc3fe56130a9b0 # v4.4.0
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
@@ -129,7 +140,7 @@ jobs:
       - name: Build & push by digest
         if: github.event_name != 'pull_request'
         id: build
-        uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7.3.0
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           # The Dockerfile and run.sh live under libre-glucose/.
           context: ./libre-glucose
@@ -177,7 +188,7 @@ jobs:
 
       - name: Upload digest
         if: github.event_name != 'pull_request'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: digest-${{ env.PLATFORM_PAIR }}
           path: /tmp/digests/*
@@ -198,18 +209,18 @@ jobs:
     steps:
       # Docker push to ghcr.io + cosign keyless signing (Sigstore:
       # fulcio/rekor) + attestation → audit policy.
-      - uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: audit
 
       - name: Download digests
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: /tmp/digests
           pattern: digest-*
           merge-multiple: true
 
-      - uses: docker/setup-buildx-action@bb05f3f5519dd87d3ba754cc423b652a5edd6d2c # v4.2.0
+      - *install-buildx
 
       - name: Require an unused version tag
         if: github.ref_type == 'tag'
@@ -228,7 +239,7 @@ jobs:
           fi
 
       - name: Log in to GHCR
-        uses: docker/login-action@af1e73f918a031802d376d3c8bbc3fe56130a9b0 # v4.4.0
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
@@ -310,7 +321,7 @@ jobs:
       #   gh attestation verify oci://ghcr.io/<owner>/libre-glucose:<tag> \
       #     --owner <owner>
       - name: Attest build provenance
-        uses: actions/attest-build-provenance@0f67c3f4856b2e3261c31976d6725780e5e4c373 # v4.1.1
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-name: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
           subject-digest: ${{ steps.manifest.outputs.digest }}
@@ -349,7 +360,7 @@ jobs:
     steps:
       # gh CLI against github.com / api.github.com only → egress
       # blocked to GitHub endpoints.
-      - uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: block
           allowed-endpoints: >
@@ -358,7 +369,7 @@ jobs:
             codeload.github.com:443
             objects.githubusercontent.com:443
 
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 

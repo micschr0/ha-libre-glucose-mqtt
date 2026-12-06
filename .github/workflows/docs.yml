@@ -22,7 +22,7 @@ jobs:
     steps:
       # cargo install from crates.io + gh-pages push to github.com →
       # egress blocked to GitHub and crates.io endpoints.
-      - uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: block
           allowed-endpoints: >
@@ -34,19 +34,20 @@ jobs:
             index.crates.io:443
             static.crates.io:443
 
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Install mdbook
         run: |
-          cargo install --version 0.4.40 --locked mdbook
+          # mdbook-admonish 1.20.0 requires the mdBook 0.4 preprocessor protocol.
+          cargo install --version 0.4.52 --locked mdbook
           cargo install --version 1.20.0 --locked mdbook-admonish
           mdbook-admonish install .
 
       - run: mdbook build
 
-      - uses: JamesIves/github-pages-deploy-action@d92aa235d04922e8f08b40ce78cc5442fcfbfa2f # v4.8.0
+      - uses: JamesIves/github-pages-deploy-action@fa24774553152dd7873cd16ebd8d959b010c5445 # v4.9.0
         with:
           branch: gh-pages
           folder: book
