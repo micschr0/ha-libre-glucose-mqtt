@@ -24,6 +24,6 @@ LABEL io.hass.type="app" \
 
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
-    CMD curl -fsS --noproxy '*' --max-time 2 http://127.0.0.1:8081/healthz >/dev/null \
-        && test "$(curl -sS --noproxy '*' --max-time 2 -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/healthz)" = 403
+    CMD ["/bin/sh", "-c", \
+         "curl -fsS --noproxy '*' --max-time 2 http://127.0.0.1:8081/healthz >/dev/null && test \"$(curl -sS --noproxy '*' --max-time 2 -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/healthz)\" = 403"]
 CMD ["/run.sh"]
