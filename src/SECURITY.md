@@ -53,6 +53,6 @@ of scope for this repository — those are between the user and Abbott.
 
 ## Supported versions
 
-We ship security fixes for the latest published app release only. The
-app version mirrors the bundled upstream gluco-hub CalVer tag exactly,
-so a fix shipped as `app v2026.M.0` rides on `gluco-hub v2026.M.0`.
+We ship security fixes for the latest published app release only. The app
+has its own CalVer; the bundled gluco-hub version and digest are recorded
+in `libre-glucose/Dockerfile`.
