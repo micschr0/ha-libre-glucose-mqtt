@@ -1,0 +1,34 @@
+name: Libre Glucose Supervisor release QA
+
+on:
+  push:
+    branches: [qa/libre-2026.1206.1]
+
+permissions:
+  contents: read
+
+jobs:
+  supervisor:
+    name: Supervisor (${{ matrix.architecture }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - architecture: amd64
+            runner: ubuntu-24.04
+          - architecture: arm64
+            runner: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Test release on the disposable Supervisor
+        env:
+          ARCHITECTURE: ${{ matrix.architecture }}
+          PHASE: candidate
+          STORE_REVISION: ''
+          STORE_INDEX: ''
+        run: bash .github/qa/libre-release-check.sh "$ARCHITECTURE" "$PHASE" "$STORE_REVISION" "$STORE_INDEX"
