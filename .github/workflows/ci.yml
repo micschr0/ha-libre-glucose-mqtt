@@ -42,11 +42,28 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
-          before=$(git show "$BASE_SHA:libre-glucose/config.yaml" | sed -nE '/^(version|image):/p')
-          after=$(sed -nE '/^(version|image):/p' libre-glucose/config.yaml)
-          if [[ "$before" != "$after" ]]; then
-            echo 'changed=true' >>"$GITHUB_OUTPUT"
+          if git diff --quiet "$BASE_SHA" HEAD -- libre-glucose/config.yaml; then
+            echo 'Store manifest unchanged.'
+            exit 0
           fi
+          python3 -m pip install --target "$RUNNER_TEMP/yamllint" \
+            --only-binary=:all: --require-hashes -r .github/requirements-yamllint.txt
+          git show "$BASE_SHA:libre-glucose/config.yaml" >"$RUNNER_TEMP/base-config.yaml"
+          PYTHONPATH="$RUNNER_TEMP/yamllint" python3 - "$RUNNER_TEMP/base-config.yaml" <<'PY'
+          import os
+          import sys
+          from pathlib import Path
+          import yaml
+
+          base, head = (
+              yaml.safe_load(Path(path).read_text())
+              for path in (sys.argv[1], "libre-glucose/config.yaml")
+          )
+          changed = any(base.get(key) != head.get(key) for key in ("version", "image"))
+          print("Store image or version changed." if changed else "Store image and version unchanged.")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              print(f"changed={str(changed).lower()}", file=output)
+          PY
 
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         if: steps.store.outputs.changed == 'true'
