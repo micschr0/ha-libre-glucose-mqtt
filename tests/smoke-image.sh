@@ -110,7 +110,12 @@ jq '.llu_email = "" | .llu_password = "" | .llu_accounts = [
 mv "$tmp/options.json" "$tmp/data/options.json"
 start
 test "$(cat "$tmp/data/state/upgrade-marker")" = saved-state
-test -z "$(docker exec "$name-app" find /tmp -maxdepth 1 -name 'gluco-hub*' -print)"
+# The launcher cannot list /tmp under AppArmor; inspect it from the test runner.
+docker cp "$name-app:/tmp/." - | tar -tf - >"$tmp/runtime-tmp.list"
+if grep -Eq '(^|/)gluco-hub' "$tmp/runtime-tmp.list"; then
+    echo "Temporary gluco-hub configuration remained on disk" >&2
+    exit 1
+fi
 docker logs "$name-app" >"$tmp/final.log" 2>&1
 docker rm -f "$name-app" >/dev/null
 

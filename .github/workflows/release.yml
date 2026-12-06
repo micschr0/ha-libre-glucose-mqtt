@@ -234,7 +234,7 @@ jobs:
         run: |
           set -euo pipefail
           git fetch --no-tags origin 23a813692cf6f5adadc6e050c2a6afe95a2c2c6e
-          bash .github/qa/supervisor-arm64.sh "$REVISION"
+          bash .github/qa/supervisor-arm64.sh "$REVISION" "$APP_VERSION"
 
       - name: Export digest
         if: github.event_name != 'pull_request'
