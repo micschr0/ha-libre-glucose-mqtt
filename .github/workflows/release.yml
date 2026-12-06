@@ -92,16 +92,17 @@ jobs:
             echo "PLATFORM_PAIR=${PLATFORM//\//-}"
           } >> "$GITHUB_ENV"
 
-      - name: Build and execute app on its native architecture
+      - name: Build app on its native architecture
+        if: github.event_name == 'pull_request'
         env:
           PLATFORM: ${{ matrix.platform }}
           HA_ARCH: ${{ matrix.ha_arch }}
         run: |
           docker build --platform "$PLATFORM" --tag libre-glucose:smoke \
             --build-arg "BUILD_ARCH=$HA_ARCH" --build-arg "BUILD_VERSION=$APP_VERSION" libre-glucose
-          bash tests/smoke-image.sh libre-glucose:smoke
 
       - uses: docker/setup-buildx-action@bb05f3f5519dd87d3ba754cc423b652a5edd6d2c # v4.2.0
+        if: github.event_name != 'pull_request'
 
       - name: Log in to GHCR
         if: github.event_name != 'pull_request'
@@ -116,6 +117,7 @@ jobs:
       # builds push by digest and have no human-readable tag of their
       # own.
       - name: Compute image labels
+        if: github.event_name != 'pull_request'
         id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
@@ -145,6 +147,25 @@ jobs:
           # build-push-action v6 — leaving implicit. SBOM must be opted
           # into explicitly.
           sbom: true
+
+      - name: Exercise the exact image with AppArmor enforced
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+          SMOKE_APPARMOR: libre-glucose
+        run: |
+          docker info --format '{{json .SecurityOptions}}' | jq -e 'any(.[]; . == "name=apparmor")'
+          sudo apparmor_parser -r -K libre-glucose/apparmor.txt
+          sudo grep -Fx "$SMOKE_APPARMOR (enforce)" /sys/kernel/security/apparmor/profiles
+          image=libre-glucose:smoke
+          if [[ -n "$DIGEST" ]]; then
+            image="${REGISTRY}/${IMAGE_NAME}@${DIGEST}"
+            docker pull --platform "$PLATFORM" "$image"
+          fi
+          if ! bash tests/smoke-image.sh "$image"; then
+            sudo journalctl -k --grep 'apparmor="DENIED"' --no-pager -n 60
+            exit 1
+          fi
 
       - name: Export digest
         if: github.event_name != 'pull_request'

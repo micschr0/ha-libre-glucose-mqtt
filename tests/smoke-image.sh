@@ -4,6 +4,10 @@ set -euo pipefail
 image=${1:?usage: smoke-image.sh IMAGE}
 name="libre-glucose-smoke-$$"
 tmp=$(mktemp -d)
+security=()
+if [[ -n ${SMOKE_APPARMOR:-} ]]; then
+    security=(--security-opt "apparmor=$SMOKE_APPARMOR")
+fi
 trap 'docker rm -f "$name-app" "$name-peer" >/dev/null 2>&1 || true
       docker network rm "$name" >/dev/null 2>&1 || true
       rm -rf "$tmp"' EXIT
@@ -27,14 +31,18 @@ http {
     server {
         listen 80;
         location = /services/mqtt {
+            alias /tmp/mqtt.json;
             default_type application/json;
-            return 200 '{"result":"ok","data":{"host":"172.30.32.2","port":1883,"ssl":false,"username":"synthetic-user","password":"synthetic \"quoted\" \\ password"}}';
         }
     }
 }
 NGINX
+cat >"$tmp/mqtt.json" <<'JSON'
+{"result":"ok","data":{"host":"172.30.32.2","port":1883,"ssl":false,"username":"synthetic-user","password":"synthetic \"quoted\" \\ password"}}
+JSON
 docker run -d --name "$name-peer" --network "$name" --ip 172.30.32.2 \
     --mount "type=bind,source=$tmp/supervisor.conf,target=/etc/nginx/nginx.conf,readonly" \
+    --mount "type=bind,source=$tmp/mqtt.json,target=/tmp/mqtt.json,readonly" \
     --entrypoint /usr/sbin/nginx "$image" -e stderr -c /etc/nginx/nginx.conf >/dev/null
 
 mkdir "$tmp/data" "$tmp/data/state"
@@ -48,18 +56,27 @@ cat >"$tmp/data/options.json" <<'JSON'
 }
 JSON
 
-start() {
+launch() {
     docker run -d --name "$name-app" --network "$name" --ip 172.30.32.3 \
         --tmpfs /tmp --mount "type=bind,source=$tmp/data,target=/data" \
         -e SUPERVISOR_API=http://172.30.32.2 -e SUPERVISOR_TOKEN=synthetic-token \
+        "${security[@]}" \
         "$image" >/dev/null
+}
+
+start() {
+    launch
     for _ in {1..30}; do
         if docker exec "$name-peer" curl --noproxy '*' -fsS --max-time 1 \
             http://172.30.32.3:8080/healthz >/dev/null 2>&1; then
             return
         fi
+        if [[ $(docker inspect --format '{{.State.Running}}' "$name-app") == false ]]; then
+            break
+        fi
         sleep 1
     done
+    docker logs "$name-peer" >&2
     docker logs "$name-app" >&2
     return 1
 }
@@ -73,8 +90,13 @@ docker exec "$name-peer" curl --noproxy '*' -sN -D - --max-time 3 \
 grep -qi '^content-type: text/event-stream' "$tmp/sse"
 test "$(docker exec "$name-app" curl --noproxy '*' -s -o /dev/null -w '%{http_code}' \
     http://127.0.0.1:8080/)" = 403
+if docker exec "$name-peer" curl --noproxy '*' -s --max-time 2 http://172.30.32.3:8081/healthz >/dev/null; then
+    echo "The backend is reachable from outside the app" >&2
+    exit 1
+fi
 docker exec "$name-app" curl --noproxy '*' -fsS http://127.0.0.1:8081/healthz >/dev/null
 docker stop "$name-app" >/dev/null
+docker logs "$name-app" >"$tmp/legacy.log" 2>&1
 docker rm "$name-app" >/dev/null
 
 # Retain the state but replace the options with a multi-account-only setup.
@@ -86,8 +108,15 @@ start
 test "$(cat "$tmp/data/state/upgrade-marker")" = saved-state
 test -z "$(docker exec "$name-app" find /tmp -maxdepth 1 -name 'gluco-hub*' -print)"
 docker logs "$name-app" >"$tmp/final.log" 2>&1
-if grep -Eq 'synthetic-old-password|synthetic .*password|synthetic-token' "$tmp/final.log"; then
+docker rm -f "$name-app" >/dev/null
+
+docker stop "$name-peer" >/dev/null
+launch
+test "$(timeout 20 docker wait "$name-app")" = 1
+docker logs "$name-app" >"$tmp/no-mqtt.log" 2>&1
+grep -q -F 'MQTT service unavailable' "$tmp/no-mqtt.log"
+if grep -Eq 'synthetic-old-password|synthetic .*password|synthetic-token' "$tmp/"*.log; then
     echo "Synthetic credentials leaked into logs" >&2
     exit 1
 fi
-echo "OK: full launcher, saved state, account modes, Ingress ACL, Clock View and SSE"
+echo "OK: full launcher, saved state, account modes, missing MQTT, Ingress ACL, Clock View and SSE"

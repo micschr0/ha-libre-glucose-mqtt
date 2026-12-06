@@ -79,8 +79,8 @@ profile libre-glucose flags=(attach_disconnected,mediate_deleted) {
   /dev/random r,
   /dev/urandom r,
 
-  # Capabilities — only what gluco-hub actually needs.
-  # No CAP_SYS_ADMIN, CAP_NET_ADMIN, CAP_DAC_*, no ptrace, no module loads.
+  # nginx assigns its temporary directories to the worker user.
+  capability chown,
   capability dac_override,
   capability net_bind_service,
   capability setgid,
