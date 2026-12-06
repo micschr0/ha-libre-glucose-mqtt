@@ -146,21 +146,26 @@ ha backups new --name libre-qa-baseline --app "$app" --no-progress --raw-json |
 
 # Only the disposable lab's Docker daemon resolves GHCR to this private registry.
 # The images and Store manifest keep their original names.
+registry_ip=172.24.99.2
+inner network create --internal --subnet 172.24.99.0/28 qa-registry
 mkdir "$scratch/registry"
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=ghcr.io \
-    -addext subjectAltName=DNS:ghcr.io -keyout "$scratch/registry/key.pem" \
+    -addext "subjectAltName=DNS:ghcr.io,IP:$registry_ip" -keyout "$scratch/registry/key.pem" \
     -out "$scratch/registry/cert.pem" 2>/dev/null
 tar -cf - -C "$scratch" registry | docker exec -i "$lab" tar -xf - -C /tmp
 docker exec "$lab" install -D /tmp/registry/cert.pem /etc/docker/certs.d/ghcr.io/ca.crt
-inner run -d --name qa-registry -v /tmp/registry:/certs:ro -e REGISTRY_HTTP_ADDR=:443 \
+docker exec "$lab" install -D /tmp/registry/cert.pem "/etc/docker/certs.d/$registry_ip/ca.crt"
+inner run -d --name qa-registry --network qa-registry --ip "$registry_ip" \
+    -v /tmp/registry:/certs:ro -e REGISTRY_HTTP_ADDR=:443 \
     -e REGISTRY_HTTP_TLS_CERTIFICATE=/certs/cert.pem -e REGISTRY_HTTP_TLS_KEY=/certs/key.pem "$registry" >/dev/null
-registry_ip=$(inner inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' qa-registry)
-[[ "$registry_ip" =~ ^172\.[0-9.]+$ ]]
-docker exec "$lab" bash -ec 'printf "%s ghcr.io\n" "$1" >>/etc/hosts' bash "$registry_ip"
-retry docker exec "$lab" curl --cacert /tmp/registry/cert.pem -fsS https://ghcr.io/v2/
-test "$(docker exec "$lab" curl --cacert /tmp/registry/cert.pem -fsS -o /dev/null -w '%{remote_ip}' https://ghcr.io/v2/)" = "$registry_ip"
+retry docker exec "$lab" curl --cacert /tmp/registry/cert.pem -fsS "https://$registry_ip/v2/"
 docker save "$new" | docker exec -i "$lab" docker load
-inner push "$new"
+fixture_image="$registry_ip/${new#ghcr.io/}"
+inner tag "$new" "$fixture_image"
+inner push "$fixture_image"
+docker exec "$lab" bash -ec 'printf "%s ghcr.io\n" "$1" >>/etc/hosts' bash "$registry_ip"
+test "$(docker exec "$lab" curl --cacert /tmp/registry/cert.pem -fsS -o /dev/null -w '%{remote_ip}' https://ghcr.io/v2/)" = "$registry_ip"
+retry inner pull "$new"
 
 docker exec "$lab" git --git-dir=/mnt/supervisor/store.git update-ref refs/heads/main "$candidate"
 ha store reload
