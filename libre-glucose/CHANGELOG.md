@@ -8,6 +8,22 @@ version is recorded separately in the Dockerfile.
 
 ## [Unreleased]
 
+## [2026.1206.1] - 2026-12-06
+
+### Security
+
+- Install the Debian Security updates for OpenSSL (`DSA-6682-1`) and the Shadow account utilities (`DSA-6661-1`) on both supported architectures.
+- Bundle [gluco-hub-rs `2026.1206.0`](https://github.com/micschr0/gluco-hub-rs/releases/tag/2026.1206.0), which removes patient readings from service logs and metrics.
+
+### Fixed
+
+- Keep readings and queued MQTT retries separate for each source. Wait for the broker's acknowledgement before confirming QoS 1 or 2 deliveries.
+- Report duplicate account source names and invalid MQTT topic prefixes by field without logging saved option values.
+
+### Updating
+
+- Back up the app before updating. Keep the existing repository entry and update in place to retain the app ID, saved options and `/data/state`.
+
 ## [2026.1206.0] - 2026-12-06
 
 ### Security

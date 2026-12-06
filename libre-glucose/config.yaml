@@ -8,7 +8,7 @@
 
 name: Libre Glucose MQTT Bridge
 slug: libre-glucose
-version: "2026.1206.0"
+version: "2026.1206.1"
 
 # Supervisor pulls the image tag matching version. Publish it before
 # advancing the store manifest.

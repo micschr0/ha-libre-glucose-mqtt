@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1.29@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
-FROM ghcr.io/micschr0/gluco-hub:2026.621.0@sha256:8b327b866a15ec350bcd812321dc71306a64247658554327c71cd44b9b377856 AS upstream
+FROM ghcr.io/micschr0/gluco-hub:2026.1206.0@sha256:65c3046b66834f5c29462e8d24209bd24e68e51db309f13f3ac7829f5bc05d2c AS upstream
 FROM docker.io/library/nginx:1.30.8-trixie@sha256:755983e0e0e568e4c86297cc91485d7a6f9fb73e42d8a19cdba3eac9e8b8cfc9 AS proxy
 FROM ghcr.io/home-assistant/base-debian:trixie-2026.11.1@sha256:a7e1db1748f4b3c2d5c01d680f5f85ab32bfd3a0d320d1a9647e6a74e049ed9e AS runtime
 
