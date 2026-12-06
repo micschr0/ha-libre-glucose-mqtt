@@ -17,13 +17,15 @@ def account:
 
 .[0] as $options
 | .[1] as $mqtt
-| ($options.llu_accounts // []) as $accounts
+| ($options.llu_accounts // []) as $saved_accounts
 | if length != 2 or ($options | type) != "object" or ($mqtt | type) != "object" or
-     ($accounts | type) != "array" or ($mqtt.host | nonempty_string | not) or
+     ($saved_accounts | type) != "array" or ($mqtt.host | nonempty_string | not) or
      ($mqtt.port | type) != "number"
   then error("invalid options or MQTT service")
   else
-    "[http]",
+    # Older bare TOML table keys ignored surrounding spaces and tabs.
+    ($saved_accounts | map(.name |= if type == "string" then gsub("\\A[ \t]+|[ \t]+\\z"; "") else . end)) as $accounts
+    | "[http]",
     "bind = \"127.0.0.1:8081\"",
     "[state]",
     "dir = \"/data/state\"",

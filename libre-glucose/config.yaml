@@ -105,7 +105,7 @@ schema:
 
   # Multi-account schema. Each entry is a named source.
   llu_accounts:
-    - name: "match(^[A-Za-z0-9_-]+$)"
+    - name: "str"
       email: email
       password: password
       region: "list(AE|AP|AU|CA|DE|EU|EU2|FR|JP|US|LA|RU|CN)"

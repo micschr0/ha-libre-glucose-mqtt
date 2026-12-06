@@ -39,7 +39,7 @@ assert legacy["sink"]["mqtt"]["client_id"] == "saved-id"
 assert legacy["sink"]["mqtt"]["discovery_unit"] == "mmol"
 
 for saved_fields in (options, options | {"llu_email": "", "llu_password": ""}):
-    multi = render(saved_fields | {"llu_accounts": [account]})
+    multi = render(saved_fields | {"llu_accounts": [account | {"name": " test-account\t"}]})
     assert set(multi["source"]) == {"sources"}
     assert multi["source"]["sources"]["test-account"]["password"] == password
     assert "patient_id" not in multi["source"]["sources"]["test-account"]
@@ -48,8 +48,9 @@ for saved_fields in (options, options | {"llu_email": "", "llu_password": ""}):
     assert multi["sink"]["mqtt"]["broker_port"] == 1883
     assert multi["sink"]["mqtt"]["per_source"] is True
     assert multi["sink"]["mqtt"]["client_id"] == "saved-id"
+    assert multi["sink"]["mqtt"]["discovery_unit"] == "mmol"
 
-render(options | {"llu_accounts": [account, account]}, expected_status=1)
+render(options | {"llu_accounts": [account, account | {"name": " test-account "}]}, expected_status=1)
 render(options | {"llu_accounts": [account | {"password": ""}]}, expected_status=1)
 render(options | {"llu_accounts": [account | {"name": "bad/name"}]}, expected_status=1)
 render(options | {"llu_email": "", "llu_password": ""}, expected_status=1)
