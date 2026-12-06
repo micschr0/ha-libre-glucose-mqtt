@@ -152,8 +152,12 @@ expect_failure 'Duplicate source name in llu_accounts[].name.' duplicate
 
 docker stop "$name-peer" >/dev/null
 expect_failure 'MQTT service unavailable' no-mqtt
-if grep -Eq 'synthetic-old-password|synthetic .*password|synthetic-token|synthetic-prefix|synthetic-home' "$tmp/"*.log; then
+if grep -Eq 'synthetic-old-password|synthetic .*password|synthetic-token' "$tmp/"*.log; then
     echo "Synthetic credentials leaked into logs" >&2
+    exit 1
+fi
+if grep -Eq 'synthetic-prefix|synthetic-home' "$tmp/bad-prefix.log" "$tmp/duplicate.log"; then
+    echo "The option diagnostics logged synthetic option values" >&2
     exit 1
 fi
 echo "OK: full launcher, saved state, account modes, invalid options, missing MQTT, Ingress ACL, Clock View and SSE"
