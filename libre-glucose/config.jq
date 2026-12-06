@@ -27,6 +27,9 @@ def account:
      ($saved_accounts | type) != "array" or ($mqtt.host | nonempty_string | not) or
      ($mqtt.port | type) != "number"
   then error("invalid options or MQTT service")
+  elif ($options.topic_prefix | (nonempty_string and length <= 200 and
+       (test("[+#]|\\A/|/\\z") | not)) | not)
+  then "" | halt_error(21)
   else
     ($saved_accounts | map(.name |= if type == "string" then source_label else . end)) as $accounts
     | "[http]",
@@ -52,9 +55,10 @@ def account:
         patient_id: $options.llu_patient_id, version: $options.llu_version
       } | account)
     elif any($accounts[]; (.name | type) != "string" or
-         (.name | test("\\A[A-Za-z0-9_-]+\\z") | not)) or
-         ([$accounts[].name] | unique | length) != ($accounts | length)
-    then error("account names must be unique and use letters, digits, underscores or hyphens")
+         (.name | test("\\A[A-Za-z0-9_-]+\\z") | not))
+    then error("account names must use letters, digits, underscores or hyphens")
+    elif ([$accounts[].name] | unique | length) != ($accounts | length)
+    then "" | halt_error(20)
     else
       ($accounts[] | "[source.sources.\(.name | toml)]", account)
     end)
