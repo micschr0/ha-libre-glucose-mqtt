@@ -2,23 +2,26 @@
 
 # Changelog
 
-All notable changes to this app are documented here. Versioning follows
-the upstream [gluco-hub-rs](https://github.com/micschr0/gluco-hub-rs)
-CalVer scheme (`YYYY.0M0D.PATCH`) so the app version always names the
-gluco-hub release it bundles.
+All notable changes to this app are documented here. App releases use
+CalVer (`YYYY.MMDD.PATCH`); the linked [gluco-hub-rs](https://github.com/micschr0/gluco-hub-rs)
+version is recorded separately in the Dockerfile.
 
 ## [Unreleased]
 
+### Security
+
+- Accept Clock View and API traffic only from Home Assistant's Ingress proxy. The backend now listens on container loopback. Keep using the existing Home Assistant sidebar link.
+- Render credentials into a private, unlinked file on tmpfs. Broker credentials are no longer cached or logged by the launcher.
+
 ### Fixed
 
-- **`run.sh`** — Multi-account TOML used `[sink.mqtt]` keys `host` / `port`,
-  but `gluco-hub` requires `broker_host` / `broker_port`. `check-config`
-  rejected the generated config with `[CFG001] missing field
-  "sink.mqtt.broker_host"`, so the run.sh pre-flight aborted and
-  **multi-account mode never started**. Corrected to `broker_host` /
-  `broker_port`, matching the single-account env mapping
-  (`GLUCO_HUB__SINK__MQTT__BROKER_HOST`). Added a regression guard to
-  `tests/test-run-sh-multi.sh` asserting the broker keys.
+- Restore the store version sequence with a separate app CalVer and a published image for both supported architectures. Keep the existing repository URL and update in place; no reinstall is needed.
+- Start with only `llu_accounts` configured, ignoring any saved single-account credentials in multi-account mode. Preserve MQTT options, source labels and the `/data/state` directory.
+- Use `broker_host` and `broker_port` for the MQTT sink in multi-account mode.
+
+### Changed
+
+- Use the same pinned Debian-based build inputs on both architectures for CI and releases. Keep a backup before updating from `2026.622.0`.
 
 ## [2026.622.0] - 2026-06-22
 

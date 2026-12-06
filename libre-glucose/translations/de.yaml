@@ -2,14 +2,13 @@ configuration:
   llu_email:
     name: LibreLink-Up-E-Mail
     description: >-
-      Die E-Mail-Adresse deines LibreLink-Up-Kontos. Dieses Konto
-      empfängt die Freigaben vom Libre-2/3-Sensor-Träger.
+      Die E-Mail-Adresse deines LibreLink-Up-Kontos. Nur erforderlich,
+      wenn die Kontoliste unten leer ist.
   llu_password:
     name: LibreLink-Up-Passwort
     description: >-
-      Das Passwort deines LibreLink-Up-Kontos. Wird nur in der
-      Add-on-Optionen-DB gespeichert, niemals in MQTT oder Logs
-      geschrieben.
+      Das Passwort deines LibreLink-Up-Kontos. Nur erforderlich,
+      wenn die Kontoliste unten leer ist.
   llu_region:
     name: LibreLink-Up-Region
     description: >-
@@ -66,6 +65,25 @@ configuration:
       MQTT-Client-ID (1-23 Zeichen, Buchstaben/Ziffern/Bindestrich/
       Unterstrich). Erscheint auch in der HA-Discovery-Unique-ID — ein
       Wechsel verwaist zuvor publizierte Entitäten.
+  llu_accounts:
+    name: LibreLink-Up-Konten
+    description: Diese Liste ersetzt die Einzelkonto-Felder, sobald sie Einträge enthält.
+    fields:
+      name:
+        name: Quellenname
+        description: Eindeutiger MQTT-Topic-Abschnitt aus Buchstaben, Ziffern, Unterstrichen oder Bindestrichen.
+      email:
+        name: E-Mail
+      password:
+        name: Passwort
+      region:
+        name: Region
+      patient_id:
+        name: Patienten-ID
+      timezone:
+        name: Zeitzone
+      version:
+        name: Abweichende API-Version
   log_level:
     name: Log-Level
     description: >-

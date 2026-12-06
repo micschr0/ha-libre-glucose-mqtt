@@ -8,7 +8,7 @@ This repository ships a single Home Assistant Supervisor app: **Libre Glucose MQ
 
 ## Quick start
 
-1. In Home Assistant, open **Settings → Add-ons → Add-on Store**.
+1. In Home Assistant, open **Settings → Apps → Install app**.
 2. Click the **⋮** menu (top right) → **Repositories**.
 3. Add:
    ```
@@ -19,7 +19,7 @@ This repository ships a single Home Assistant Supervisor app: **Libre Glucose MQ
 
 ## Requirements
 
-- Home Assistant OS or Supervised (Supervisor required — Container installations cannot run apps).
+- Home Assistant OS. Home Assistant Container does not run Supervisor apps.
 - The official **Mosquitto broker** app with the MQTT integration configured.
 - A LibreLink Up account with at least one active connection.
 
@@ -30,7 +30,7 @@ LibreLink Up  ──►  Libre Glucose MQTT Bridge  ──►  Mosquitto  ──
                    (runs gluco-hub-rs)
 ```
 
-`run.sh` reads `/data/options.json` via bashio, queries the Mosquitto credentials from the HA MQTT service, exports `GLUCO_HUB__*` environment variables, and execs the upstream binary. No polling or MQTT logic lives in this repository.
+`run.sh` reads Supervisor-validated options from `/data/options.json` and gets broker settings from the Supervisor MQTT service. It passes the generated configuration to the upstream binary through a private, unlinked file in RAM. The HTTP backend listens on loopback; nginx accepts Ingress requests only from the Supervisor.
 
 ## Supported platforms
 
@@ -38,43 +38,21 @@ LibreLink Up  ──►  Libre Glucose MQTT Bridge  ──►  Mosquitto  ──
 
 ## Maintainer guide
 
-### Upgrading to a new gluco-hub release
+### Updating gluco-hub
 
-Three files carry the upstream tag and must stay in sync:
+The tag and digest in `libre-glucose/Dockerfile` select the bundled gluco-hub image; Renovate tracks this pin. The app's own `config.yaml` version selects the Supervisor store image. Keep the two versions independent so a packaging fix can ship without a new upstream binary.
 
-| File | Key |
-|---|---|
-| `libre-glucose/Dockerfile` | `ARG GLUCO_HUB_TAG=...` |
-| `libre-glucose/build.yaml` | `args.GLUCO_HUB_TAG: "..."` |
-| `libre-glucose/config.yaml` | `version: "..."` (mirrors the upstream tag exactly) |
-
-**Automated:** Renovate watches `ghcr.io/micschr0/gluco-hub` and opens one PR (group `gluco-hub-upstream`) bumping all three atomically. The CI `version-consistency` job rejects any commit where they diverge. Renovate runs on a `"before 6am on monday"` schedule; requires the `RENOVATE_TOKEN` repo secret (fine-grained PAT: Contents / PRs / Workflows / Issues RW, Metadata RO).
-
-**Manual:** Review the Renovate PR, add a `Changed` or `Added` entry under `## [Unreleased]` in `CHANGELOG.md` describing user-visible changes, and merge to `main`.
-
-**New upstream config fields:** exposing them in the HA UI is a deliberate decision — not every field belongs in the options panel. When wiring one up, touch `config.yaml` (option + schema), `run.sh` (export), both `translations/*.yaml`, and `tests/`.
+For changes to app options, update `config.yaml`, `config.jq`, both translation files and the affected tests.
 
 ### Releasing
 
 The app uses CalVer: `YYYY.MMDD.PATCH` (e.g. `2026.515.0`). Tags are prefixed `v`.
 
-```bash
-task release           # cut today's CalVer (commit + tag + push)
-task release:patch     # same-day hotfix
-task release:rc        # pre-release (-rc.N suffix)
-task release:dry       # preview without changes
-```
+1. On a clean release branch, run `task release:dry`, then `task release` to prepare the version and changelog. Open a PR and wait for review, both platform smoke tests, and a disposable Supervisor install/upgrade check with synthetic settings and state.
+2. Push an annotated `v<version>` tag for the reviewed PR head. The release workflow checks the tag against the manifest, exercises both architectures, signs and attests the image, and publishes the version to `ghcr.io/micschr0/libre-glucose`.
+3. Before merging the PR, verify anonymous availability, both platform manifests, and that the OCI revision matches the reviewed tag. Use a merge that retains the tagged commit; verify the default branch and store version after merging. Keep the repository URL and slug stable.
 
-Pushing a `v*` tag triggers `release.yml`, which builds for `linux/amd64` + `linux/arm64`, signs with cosign (keyless), attaches a SLSA provenance attestation, and publishes to `ghcr.io/micschr0/libre-glucose`:
-
-| Trigger | Tags published |
-|---|---|
-| `push: main` | `:main`, `:sha-<short>` |
-| pre-release tag `vX.Y.Z-rc.N` | `:X.Y.Z-rc.N`, `:testing`, `:sha-<short>` |
-| final tag `vX.Y.Z` | `:X.Y.Z`, `:latest`, `:stable`, `:sha-<short>` |
-| pull_request | build-only, no push |
-
-HA Supervisor pulls the image tag matching `config.yaml`'s `version:` field.
+Use `task release:rc` only on a preview branch. If a release fails before its version tag is published, diagnose it and retry the same commit; if that image tag already exists, verify it before proceeding, and use a new version for different bytes. Never overwrite an existing version.
 
 ## Support
 

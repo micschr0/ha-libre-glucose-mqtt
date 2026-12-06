@@ -39,7 +39,7 @@ Each entry in `llu_accounts` accepts the following fields:
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `name` | string | yes | Source label. Used as the per-source MQTT topic segment — see [MQTT topics](#mqtt-topics) below. Must be unique within the list. |
+| `name` | string | yes | Unique source label and MQTT topic segment. Use letters, digits, underscores or hyphens. Keep existing labels to preserve topic names. |
 | `email` | string (email) | yes | LibreLink Up account email for this patient. |
 | `password` | string | yes | LibreLink Up account password. Never written to MQTT or logs. |
 | `region` | enum | yes | Regional API endpoint. Must match the LibreView account region. Options: `AE`, `AP`, `AU`, `CA`, `DE`, `EU`, `EU2`, `FR`, `JP`, `US`, `LA`, `RU`, `CN`. |

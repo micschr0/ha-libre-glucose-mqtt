@@ -46,9 +46,13 @@ profile libre-glucose flags=(attach_disconnected,mediate_deleted) {
   # `#!/usr/bin/with-contenv bashio` so the kernel needs `r` to parse
   # the interpreter line and `x` to launch it.
   /run.sh rix,
+  /etc/gluco-hub/config.jq r,
+  /etc/nginx/nginx.conf r,
+  /etc/group r,
+  /etc/passwd r,
+  /proc/*/fd/3 r,
 
-  # /data is the add-on's only writable persistent location (mapped by
-  # `map: [data:rw]` in config.yaml). The DLQ JSONL files live here.
+  # Supervisor mounts the app's private /data writable by default.
   /data/** rw,
 
   # Read-only access to system libraries / certificates needed by the
@@ -83,8 +87,8 @@ profile libre-glucose flags=(attach_disconnected,mediate_deleted) {
   capability setuid,
 
   # Signals (s6 supervises gluco-hub).
-  signal (send) set=(term,int,hup,cont,kill),
-  signal (receive) set=(term,int,hup,cont,kill),
+  signal (send) set=(term,int,hup,cont,kill,quit),
+  signal (receive) set=(term,int,hup,cont,kill,quit),
 
   # Network: outbound HTTPS to LibreLink Up + Nightscout, MQTT to the
   # internal Mosquitto add-on. No raw sockets, no SCTP.
