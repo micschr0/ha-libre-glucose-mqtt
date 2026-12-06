@@ -110,12 +110,25 @@ jq '.llu_email = "" | .llu_password = "" | .llu_accounts = [
 mv "$tmp/options.json" "$tmp/data/options.json"
 start
 test "$(cat "$tmp/data/state/upgrade-marker")" = saved-state
-# The launcher cannot list /tmp under AppArmor; inspect it from the test runner.
-docker cp "$name-app:/tmp/." - | tar -tf - >"$tmp/runtime-tmp.list"
-if grep -Eq '(^|/)gluco-hub' "$tmp/runtime-tmp.list"; then
+find_runtime_config() {
+    if [[ -z ${SMOKE_APPARMOR:-} ]]; then
+        docker exec "$name-app" find /tmp -maxdepth 1 -name 'gluco-hub*' -print
+    else
+        # Inspect the live mount from the host without giving the app directory access.
+        local pid
+        pid=$(docker inspect --format '{{.State.Pid}}' "$name-app")
+        sudo -n find "/proc/$pid/root/tmp" -maxdepth 1 -name 'gluco-hub*' -print
+    fi
+}
+runtime_config=$(find_runtime_config)
+if [[ -n "$runtime_config" ]]; then
     echo "Temporary gluco-hub configuration remained on disk" >&2
     exit 1
 fi
+docker exec "$name-app" touch /tmp/gluco-hub.smoke-fixture
+runtime_config=$(find_runtime_config)
+[[ "$runtime_config" == */gluco-hub.smoke-fixture ]]
+docker exec "$name-app" rm /tmp/gluco-hub.smoke-fixture
 docker logs "$name-app" >"$tmp/final.log" 2>&1
 docker rm -f "$name-app" >/dev/null
 
