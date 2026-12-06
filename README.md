@@ -44,6 +44,8 @@ The manifest declares Home Assistant Core `2024.1.0` as its minimum; that versio
 
 The tag and digest in `libre-glucose/Dockerfile` select the bundled gluco-hub image; Renovate tracks this pin. The app's own `config.yaml` version selects the Supervisor store image. Keep the two versions independent so a packaging fix can ship without a new upstream binary.
 
+Refresh the exact Debian package pins in `libre-glucose/Dockerfile` when Debian Security supersedes them. An uncached build fails if a pinned revision is no longer in the signed repository.
+
 For changes to app options, update `config.yaml`, `config.jq`, both translation files and the affected tests.
 
 ### Releasing
@@ -53,6 +55,8 @@ The app uses CalVer: `YYYY.MMDD.PATCH` (e.g. `2026.515.0`). Tags are prefixed `v
 1. On a clean release branch, run `task release:dry`, then `task release` to prepare the version and changelog. Open a PR and wait for review, both platform smoke tests, and a disposable Supervisor install/upgrade check with synthetic settings and state.
 2. Push an annotated `v<version>` tag for the reviewed PR head. The release workflow checks the tag against the manifest, exercises both architectures, signs and attests the image, and publishes the version to `ghcr.io/micschr0/libre-glucose`.
 3. Before merging the PR, wait for **Published store image** to pass. If it ran before the image was published, rerun it against the same PR head. It verifies anonymous access, the signature, both platforms and the exact reviewed revision. Also verify the release provenance. Use a merge that retains the tagged commit; verify the default branch and store version after merging. Keep the repository URL and slug stable.
+
+Changes to the store-check job or `scripts/verify-store-image.sh` need maintainer review of the verification logic: the check runs from the proposed merge, so its status alone cannot validate changes to the check itself.
 
 Use `task release:rc` only on a preview branch. If a release fails before its version tag is published, diagnose it and retry the same commit; if that image tag already exists, verify it before proceeding, and use a new version for different bytes. Never overwrite an existing version.
 
