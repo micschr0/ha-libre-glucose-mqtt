@@ -50,7 +50,7 @@ The app uses CalVer: `YYYY.MMDD.PATCH` (e.g. `2026.515.0`). Tags are prefixed `v
 
 1. On a clean release branch, run `task release:dry`, then `task release` to prepare the version and changelog. Open a PR and wait for review, both platform smoke tests, and a disposable Supervisor install/upgrade check with synthetic settings and state.
 2. Push an annotated `v<version>` tag for the reviewed PR head. The release workflow checks the tag against the manifest, exercises both architectures, signs and attests the image, and publishes the version to `ghcr.io/micschr0/libre-glucose`.
-3. Before merging the PR, resolve the version tag anonymously and verify that digest's signature, provenance, both platform manifests and OCI revision against the reviewed tag. Use a merge that retains the tagged commit; verify the default branch and store version after merging. Keep the repository URL and slug stable.
+3. Before merging the PR, wait for **Published store image** to pass. If it ran before the image was published, rerun it against the same PR head. It verifies anonymous access, the signature, both platforms and the exact reviewed revision. Also verify the release provenance. Use a merge that retains the tagged commit; verify the default branch and store version after merging. Keep the repository URL and slug stable.
 
 Use `task release:rc` only on a preview branch. If a release fails before its version tag is published, diagnose it and retry the same commit; if that image tag already exists, verify it before proceeding, and use a new version for different bytes. Never overwrite an existing version.
 

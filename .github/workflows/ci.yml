@@ -18,6 +18,47 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  store-image:
+    name: Published store image
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check whether the Store image or version changed
+        id: store
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          before=$(git show "$BASE_SHA:libre-glucose/config.yaml" | sed -nE '/^(version|image):/p')
+          after=$(sed -nE '/^(version|image):/p' libre-glucose/config.yaml)
+          if [[ "$before" != "$after" ]]; then
+            echo 'changed=true' >>"$GITHUB_OUTPUT"
+          fi
+
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        if: steps.store.outputs.changed == 'true'
+        with:
+          cosign-release: v3.1.6
+
+      - name: Verify the signed Store image for this PR head
+        if: steps.store.outputs.changed == 'true'
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: bash scripts/verify-store-image.sh libre-glucose/config.yaml "$HEAD_SHA"
+
   addon-lint:
     name: Add-on linter
     runs-on: ubuntu-latest
