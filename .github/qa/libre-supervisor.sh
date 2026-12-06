@@ -42,9 +42,11 @@ api() {
 }
 save_options() {
     local defaults
-    defaults=$(api "addons/$app/info" | jq -ce '.data.options | objects')
+    defaults=$(ha apps info "$app" --raw-json | jq -ce '
+        if .result == "ok" and (.data.options | type == "object")
+        then .data.options else error(.message // "Missing options from Supervisor") end')
     jq -ce --argjson defaults "$defaults" '{options: ($defaults + .)}' |
-        api "addons/$app/options" --data-binary @- |
+        api "v2/apps/$app/options" --data-binary @- |
         jq -e 'if .result == "ok" then true else error(.message) end'
 }
 retry() {
@@ -131,10 +133,10 @@ inner image inspect "$old" --format '{{json .RepoDigests}}' |
 save_options <<'JSON'
 {"llu_email":"fixture@example.com","llu_password":"synthetic-only","llu_region":"EU","llu_timezone":"Europe/Berlin","client_id":"test-upgrade","glucose_unit":"mmol","topic_prefix":"gluco-hub/qa","log_level":"debug"}
 JSON
-app_data=$(docker exec "$lab" find /mnt/supervisor -name options.json -path "*/$app/options.json" -print -quit | xargs dirname)
-[[ "$app_data" == /mnt/supervisor/*/"$app" ]]
+app_data="/mnt/supervisor/apps/data/$app"
+docker exec "$lab" test -d "$app_data"
 docker exec "$lab" bash -ec 'mkdir -p "$1/state"; printf "synthetic-persistence\n" >"$1/state/upgrade-marker"' bash "$app_data"
-api "addons/$app/info" | jq -Se '.data.options | objects' >"$scratch/options-before.json"
+ha apps info "$app" --raw-json | jq -Se '.data.options | objects' >"$scratch/options-before.json"
 ha backups new --name libre-qa-baseline --app "$app" --no-progress --raw-json |
     jq -e 'select(.result == "ok") | .data.slug | strings'
 
@@ -159,7 +161,7 @@ inner push "$new"
 docker exec "$lab" git --git-dir=/mnt/supervisor/store.git update-ref refs/heads/main "$candidate"
 ha store reload
 assert_store "$version" "$candidate"
-api "addons/$app/info" | jq -e --arg version "$version" '.data | .update_available and .version_latest == $version'
+ha apps info "$app" --raw-json | jq -e --arg version "$version" '.data | .update_available and .version_latest == $version'
 ha apps update "$app" --no-progress
 ha apps start "$app" --no-progress
 healthy() {
@@ -171,7 +173,7 @@ broker_connected() {
 retry healthy
 retry broker_connected
 test "$(inner inspect --format '{{.Image}}' "app_$app")" = "$candidate_id"
-api "addons/$app/info" | jq -Se '.data.options | objects' >"$scratch/options-after.json"
+ha apps info "$app" --raw-json | jq -Se '.data.options | objects' >"$scratch/options-after.json"
 cmp "$scratch/options-before.json" "$scratch/options-after.json"
 test "$(inner exec "app_$app" cat /data/state/upgrade-marker)" = synthetic-persistence
 echo "PASS: same-ID Supervisor upgrade from 2026.622.0 to $version with preserved options, state and exact candidate image."
