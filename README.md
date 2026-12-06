@@ -36,7 +36,7 @@ LibreLink Up  ──►  Libre Glucose MQTT Bridge  ──►  Mosquitto  ──
 
 The store offers `amd64` and `aarch64` images. 32-bit ARM (`armv7`, `armhf`) and `i386` are not supported.
 
-The manifest declares Home Assistant Core `2024.1.0` as its minimum. For app release `2026.1206.0`, [install and update were tested](https://github.com/micschr0/ha-libre-glucose-mqtt/actions/runs/47594738573) on an isolated `amd64` Supervisor `2026.12.0` with Core `2026.12.0`. `aarch64` passed a native container smoke test; the Supervisor install and update on that architecture and the declared Core minimum are not yet verified.
+The manifest declares Home Assistant Core `2024.1.0` as its minimum; that version has not been tested. Install and same-ID update were verified with Supervisor `2026.12.0` using [app release `2026.1206.0` on `amd64` with Core `2026.12.0`](https://github.com/micschr0/ha-libre-glucose-mqtt/actions/runs/47594738573) and an [unpublished test image on `aarch64`](https://github.com/micschr0/ha-libre-glucose-mqtt/actions/runs/47624975594/job/146004273872).
 
 ## Maintainer guide
 
