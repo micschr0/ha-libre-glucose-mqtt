@@ -20,7 +20,7 @@ rm -- "${config}"
 printf '%s\n' "${mqtt}" | jq -ers -f /etc/gluco-hub/config.jq /data/options.json - >&3 2>/dev/null ||
     case $? in
         20) bashio::exit.nok "Duplicate source name in llu_accounts[].name. Use a unique name for each account." ;;
-        21) bashio::exit.nok "Invalid topic_prefix. Use 1–200 characters without MQTT wildcards or a leading or trailing slash." ;;
+        21) bashio::exit.nok "Invalid topic_prefix. Use 1–200 characters without NUL, MQTT wildcards, or a leading or trailing slash." ;;
         *) bashio::exit.nok "Invalid app options or MQTT service configuration. Check credentials, account names and broker settings." ;;
     esac
 unset mqtt SUPERVISOR_TOKEN HASSIO_TOKEN

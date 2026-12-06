@@ -119,13 +119,28 @@ fi
 docker logs "$name-app" >"$tmp/final.log" 2>&1
 docker rm -f "$name-app" >/dev/null
 
+expect_failure() {
+    local message=$1 log=$2
+    launch
+    test "$(timeout 20 docker wait "$name-app")" = 1
+    docker logs "$name-app" >"$tmp/$log.log" 2>&1
+    grep -q -F "$message" "$tmp/$log.log"
+    docker rm "$name-app" >/dev/null
+}
+
+jq '.topic_prefix = "synthetic-prefix\u0000value"' "$tmp/data/options.json" >"$tmp/options.json"
+mv "$tmp/options.json" "$tmp/data/options.json"
+expect_failure 'Invalid topic_prefix.' bad-prefix
+
+jq '.topic_prefix = "gluco-hub/saved" | .llu_accounts += [.llu_accounts[0]]' \
+    "$tmp/data/options.json" >"$tmp/options.json"
+mv "$tmp/options.json" "$tmp/data/options.json"
+expect_failure 'Duplicate source name in llu_accounts[].name.' duplicate
+
 docker stop "$name-peer" >/dev/null
-launch
-test "$(timeout 20 docker wait "$name-app")" = 1
-docker logs "$name-app" >"$tmp/no-mqtt.log" 2>&1
-grep -q -F 'MQTT service unavailable' "$tmp/no-mqtt.log"
-if grep -Eq 'synthetic-old-password|synthetic .*password|synthetic-token' "$tmp/"*.log; then
+expect_failure 'MQTT service unavailable' no-mqtt
+if grep -Eq 'synthetic-old-password|synthetic .*password|synthetic-token|synthetic-prefix|synthetic-home' "$tmp/"*.log; then
     echo "Synthetic credentials leaked into logs" >&2
     exit 1
 fi
-echo "OK: full launcher, saved state, account modes, missing MQTT, Ingress ACL, Clock View and SSE"
+echo "OK: full launcher, saved state, account modes, invalid options, missing MQTT, Ingress ACL, Clock View and SSE"

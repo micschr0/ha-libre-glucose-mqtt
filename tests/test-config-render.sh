@@ -55,7 +55,7 @@ for saved_fields in (options, options | {"llu_email": "", "llu_password": ""}):
 
 for saved_label in ('"test-account"', " 'test-account' ", " test-account "):
     render(options | {"llu_accounts": [account, account | {"name": saved_label}]}, expected_status=20)
-for prefix in ("", "gluco-hub/+", "/gluco-hub", "gluco-hub/", "a" * 201):
+for prefix in ("", "gluco-hub/+", "/gluco-hub", "gluco-hub/", "gluco\x00hub", "a" * 201):
     render(options | {"topic_prefix": prefix}, expected_status=21)
 render(options | {"llu_accounts": [account | {"password": ""}]}, expected_status=1)
 render(options | {"llu_accounts": [account | {"name": "bad/name"}]}, expected_status=1)

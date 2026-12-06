@@ -28,6 +28,7 @@ def account:
      ($mqtt.port | type) != "number"
   then error("invalid options or MQTT service")
   elif ($options.topic_prefix | (nonempty_string and length <= 200 and
+       (index("\u0000") == null) and
        (test("[+#]|\\A/|/\\z") | not)) | not)
   then "" | halt_error(21)
   else
