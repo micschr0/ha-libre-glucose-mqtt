@@ -40,6 +40,13 @@ api() {
             -H "Content-Type: application/json" "http://supervisor/$endpoint" "$@"
     ' sh "$@"
 }
+save_options() {
+    local defaults
+    defaults=$(api "addons/$app/info" | jq -ce '.data.options | objects')
+    jq -ce --argjson defaults "$defaults" '{options: ($defaults + .)}' |
+        api "addons/$app/options" --data-binary @- |
+        jq -e 'if .result == "ok" then true else error(.message) end'
+}
 retry() {
     for _ in {1..60}; do
         if "$@" >/dev/null 2>&1; then return; fi
@@ -101,20 +108,29 @@ assert_store() {
 }
 assert_store 2026.622.0 "$baseline"
 ha apps install core_mosquitto --no-progress
-test "$(inner image inspect --format '{{.RepoDigests}}' "$mosquitto")" != '[]'
+inner image inspect "$mosquitto" --format '{{json .RepoDigests}}' |
+    jq -e 'any(.[]; endswith("sha256:f126117ec9499f6b872f746255d68a7b44398ac1181dae47cc5ef39d2ffefcc1"))'
 ha apps start core_mosquitto --no-progress
 retry docker exec "$lab" bash -c ': </dev/tcp/127.0.0.1/1883'
 
-# The Supervisor bridge can reach its internal peers but not LibreLink Up.
+# Keep registry access for the Supervisor itself; apps can only reach bridge peers.
 test "$(inner network inspect -f '{{index .Options "com.docker.network.bridge.name"}}' hassio)" = hassio
-docker exec "$lab" iptables -I DOCKER-USER -i hassio '!' -o hassio -j REJECT
-docker exec "$lab" ip6tables -I DOCKER-USER -i hassio '!' -o hassio -j REJECT
+supervisor_ipv4=$(inner inspect -f '{{.NetworkSettings.Networks.hassio.IPAddress}}' hassio_supervisor)
+supervisor_ipv6=$(inner inspect -f '{{.NetworkSettings.Networks.hassio.GlobalIPv6Address}}' hassio_supervisor)
+test "$supervisor_ipv4" = 172.30.32.2
+docker exec "$lab" iptables -I DOCKER-USER -i hassio '!' -s "$supervisor_ipv4" '!' -o hassio -j REJECT
+if [[ -n "$supervisor_ipv6" ]]; then
+    docker exec "$lab" ip6tables -I DOCKER-USER -i hassio '!' -s "$supervisor_ipv6" '!' -o hassio -j REJECT
+else
+    docker exec "$lab" ip6tables -I DOCKER-USER -i hassio '!' -o hassio -j REJECT
+fi
 ha apps install "$app" --no-progress
 inner image inspect "$old" --format '{{json .RepoDigests}}' |
     jq -e 'any(.[]; endswith("sha256:80fc7b1f93ad436d27934819155740923bcffb6bed1146af63e54ad3681b9ef8"))'
 
-api "addons/$app/options" --data-binary '{"options":{"llu_email":"fixture@example.com","llu_password":"synthetic-only","llu_region":"EU","llu_timezone":"Europe/Berlin","client_id":"test-upgrade","glucose_unit":"mmol","topic_prefix":"gluco-hub/qa","log_level":"debug"}}' |
-    jq -e '.result == "ok"'
+save_options <<'JSON'
+{"llu_email":"fixture@example.com","llu_password":"synthetic-only","llu_region":"EU","llu_timezone":"Europe/Berlin","client_id":"test-upgrade","glucose_unit":"mmol","topic_prefix":"gluco-hub/qa","log_level":"debug"}
+JSON
 app_data=$(docker exec "$lab" find /mnt/supervisor -name options.json -path "*/$app/options.json" -print -quit | xargs dirname)
 [[ "$app_data" == /mnt/supervisor/*/"$app" ]]
 docker exec "$lab" bash -ec 'mkdir -p "$1/state"; printf "synthetic-persistence\n" >"$1/state/upgrade-marker"' bash "$app_data"
@@ -163,8 +179,9 @@ echo "PASS: same-ID Supervisor upgrade from 2026.622.0 to $version with preserve
 # After recording the upgrade, re-install into an empty disposable app data directory.
 ha apps uninstall "$app" --no-progress
 ha apps install "$app" --no-progress
-api "addons/$app/options" --data-binary '{"options":{"llu_accounts":[{"name":" \"fixture\" ","email":"new@example.com","password":"synthetic-only","region":"EU","timezone":"UTC"}],"log_level":"debug"}}' |
-    jq -e '.result == "ok"'
+save_options <<'JSON'
+{"llu_accounts":[{"name":" \"fixture\" ","email":"new@example.com","password":"synthetic-only","region":"EU","timezone":"UTC"}],"log_level":"debug"}
+JSON
 ha apps start "$app" --no-progress
 retry healthy
 retry broker_connected
