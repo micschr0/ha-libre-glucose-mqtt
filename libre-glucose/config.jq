@@ -5,6 +5,11 @@ def toml:
 def nonempty_string:
   type == "string" and length > 0;
 
+def source_label:
+  # Older launchers inserted saved labels directly into TOML table names.
+  gsub("\\A[ \t]+|[ \t]+\\z"; "")
+  | sub("\\A(?<quote>[\"'])(?<label>[A-Za-z0-9_-]+)\\k<quote>\\z"; .label);
+
 def fields:
   to_entries[] | select(.value != null and .value != "") | "\(.key) = \(.value | toml)";
 
@@ -23,8 +28,7 @@ def account:
      ($mqtt.port | type) != "number"
   then error("invalid options or MQTT service")
   else
-    # Older bare TOML table keys ignored surrounding spaces and tabs.
-    ($saved_accounts | map(.name |= if type == "string" then gsub("\\A[ \t]+|[ \t]+\\z"; "") else . end)) as $accounts
+    ($saved_accounts | map(.name |= if type == "string" then source_label else . end)) as $accounts
     | "[http]",
     "bind = \"127.0.0.1:8081\"",
     "[state]",
