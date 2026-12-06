@@ -8,6 +8,8 @@ version is recorded separately in the Dockerfile.
 
 ## [Unreleased]
 
+## [2026.1206.0] - 2026-12-06
+
 ### Security
 
 - Accept Clock View and API traffic only from Home Assistant's Ingress proxy. The backend now listens on container loopback. Keep using the existing Home Assistant sidebar link.
