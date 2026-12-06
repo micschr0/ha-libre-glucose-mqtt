@@ -124,7 +124,8 @@ jobs:
           SHELLCHECK_OPTS: "-e SC1008"
         with:
           scandir: "."
-          ignore_paths: "translations .github"
+          ignore_paths: "translations .github .claude"
+          additional_files: libre-glucose/ingress-run
 
   apparmor-syntax:
     name: AppArmor profile syntax

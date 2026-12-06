@@ -59,7 +59,7 @@ if docker pull "${IMAGE}" >/dev/null 2>&1; then
         -v "${TMP_TOML}:/tmp/gluco-hub.toml:ro" \
         "${IMAGE}" check-config --config /tmp/gluco-hub.toml 2>&1 || true)
     echo "${OUTPUT}"
-    if echo "${OUTPUT}" | grep -qi "configuration ok"; then
+    if grep -qi "configuration ok" <<< "${OUTPUT}"; then
         echo "REAL_VALIDATION=check-config configuration ok"
         exit 0
     else
