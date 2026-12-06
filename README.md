@@ -34,7 +34,9 @@ LibreLink Up  ──►  Libre Glucose MQTT Bridge  ──►  Mosquitto  ──
 
 ## Supported platforms
 
-`amd64`, `aarch64`. RPi 3 in 64-bit mode works. 32-bit ARM (`armv7`, `armhf`, `i386`) is not supported — follow [gluco-hub-rs](https://github.com/micschr0/gluco-hub-rs) for status.
+The store offers `amd64` and `aarch64` images. 32-bit ARM (`armv7`, `armhf`) and `i386` are not supported.
+
+The manifest declares Home Assistant Core `2024.1.0` as its minimum. For app release `2026.1206.0`, [install and update were tested](https://github.com/micschr0/ha-libre-glucose-mqtt/actions/runs/47594738573) on an isolated `amd64` Supervisor `2026.12.0` with Core `2026.12.0`. `aarch64` passed a native container smoke test; the Supervisor install and update on that architecture and the declared Core minimum are not yet verified.
 
 ## Maintainer guide
 
