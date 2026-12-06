@@ -28,7 +28,7 @@ jobs:
       - name: Test release on the disposable Supervisor
         env:
           ARCHITECTURE: ${{ matrix.architecture }}
-          PHASE: candidate
-          STORE_REVISION: ''
-          STORE_INDEX: ''
+          PHASE: published
+          STORE_REVISION: 22720c6193ecfbddcf1d30ca6810dd56ad3c91f1
+          STORE_INDEX: sha256:4e5327c2ac1932e604fdc92c5fcb50ace9ba92109c3e36a31a3d037ef710a718
         run: bash .github/qa/libre-release-check.sh "$ARCHITECTURE" "$PHASE" "$STORE_REVISION" "$STORE_INDEX"

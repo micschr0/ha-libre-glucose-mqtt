@@ -111,6 +111,7 @@ inner exec hassio_supervisor git config --system url.file:///data/store.git.inst
 ''')
     text, count = re.subn(r'# Only the disposable lab.s Docker daemon.*?(?=\nha store reload)',
         '''inner exec hassio_supervisor git config --system --unset url.file:///data/store.git.insteadOf
+test "$(inner exec hassio_supervisor git -C /data/apps/git/f617d9ba remote get-url origin)" = "$store"
 ''', text, flags=re.DOTALL)
     assert count == 1
     replace('assert_store "$version" "$candidate"', f'assert_store "$version" "{store_commit}"')
@@ -123,4 +124,8 @@ echo "Public store {store_commit} pulled {index} for $candidate."''')
 
 path.write_text(text)
 PY
+if [[ "$phase" == published ]]; then
+    git show 0c4f8d2dd8cfb234ad72d612e9af4c6a52dbe3f0:.github/qa/libre-supervisor.sh |
+        sed -n '/^docker exec -i "\$lab" docker exec -i homeassistant python3/,$p' >>"$harness"
+fi
 bash "$harness"
