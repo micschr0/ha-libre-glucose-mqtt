@@ -1,0 +1,164 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+
+store=https://github.com/micschr0/ha-libre-glucose-mqtt
+app=f617d9ba_libre-glucose
+baseline=6e4ed9267c06899c44cffbecfec3cc6b79660eb6
+candidate=a5c727a255f924f3a9836fb2af3c9920235dc85f
+version=2026.1206.0
+image=ghcr.io/micschr0/libre-glucose
+old="$image:2026.622.0"
+new="$image:$version"
+dev=ghcr.io/home-assistant/devcontainer:6-apps@sha256:9c08de75a4d91938dab76d44846a2d297d4ce92bf80024ff15a4f6dff766855e
+supervisor=ghcr.io/home-assistant/amd64-hassio-supervisor:2026.12.0
+mosquitto=ghcr.io/home-assistant/app-mosquitto:7.1.3
+registry=docker.io/library/registry:3.1.3@sha256:29172d09b5bc18e830ee72cb587f969766f6305b479daacab52575e1bbc27469
+scratch=$(mktemp -d)
+lab=
+cleanup() {
+    local status=$?
+    if [[ -n "$lab" ]]; then
+        if ((status)); then
+            docker exec "$lab" tail -n 40 /tmp/supervisor-qa.log || true
+            docker exec "$lab" docker ps -a --format '{{.Names}} {{.Image}} {{.Status}}' || true
+        fi
+        docker rm -fv "$lab" >/dev/null || true
+    fi
+    rm -rf -- "$scratch"
+}
+trap cleanup EXIT
+
+inner() { docker exec "$lab" docker "$@"; }
+ha() { docker exec "$lab" ha "$@"; }
+api() {
+    # shellcheck disable=SC2016
+    docker exec -i "$lab" docker exec -i hassio_cli sh -ec '
+        endpoint=$1
+        shift
+        curl -sS --max-time 60 -H "Authorization: Bearer $SUPERVISOR_TOKEN" \
+            -H "Content-Type: application/json" "http://supervisor/$endpoint" "$@"
+    ' sh "$@"
+}
+retry() {
+    for _ in {1..60}; do
+        if "$@" >/dev/null 2>&1; then return; fi
+        sleep 4
+    done
+    "$@"
+}
+
+git show "$baseline:libre-glucose/config.yaml" | grep -Fx 'version: "2026.622.0"'
+git show "$candidate:libre-glucose/config.yaml" | grep -Fx "version: \"$version\""
+git init -q --bare --initial-branch=main "$scratch/store.git"
+git --git-dir="$scratch/store.git" fetch "$(pwd)" "$baseline:refs/heads/main" "$candidate:refs/heads/candidate"
+git archive "$candidate" libre-glucose | tar -xf - -C "$scratch"
+docker build --platform linux/amd64 --build-arg BUILD_ARCH=amd64 \
+    --build-arg "BUILD_VERSION=$version" --label "org.opencontainers.image.revision=$candidate" \
+    -t "$new" "$scratch/libre-glucose"
+candidate_id=$(docker image inspect --format '{{.Id}}' "$new")
+echo "Candidate $candidate, $new, image ID $candidate_id"
+
+lab=$(docker create --privileged --network bridge -e SUPERVISOR_CHANNEL=stable \
+    --volume /var/lib/docker --volume /var/lib/containerd --volume /mnt/supervisor --tmpfs /tmp "$dev")
+docker inspect "$lab" | jq -e '.[0] | (.HostConfig.PortBindings | length == 0) and all(.Mounts[]; .Type != "bind")' >/dev/null
+docker start "$lab" >/dev/null
+retry docker exec "$lab" systemctl is-active --quiet docker
+inner pull "$supervisor@sha256:be247623c9f3320e6586f1e018aea60ade924e07aaa5abdf09c7eafb633d5ebd"
+inner tag "$supervisor@sha256:be247623c9f3320e6586f1e018aea60ade924e07aaa5abdf09c7eafb633d5ebd" "$supervisor"
+docker cp "$scratch/store.git" "$lab:/mnt/supervisor/"
+docker cp "$lab:/usr/bin/supervisor_run" "$scratch/supervisor-run.sh"
+python3 - "$scratch/supervisor-run.sh" "$store" <<'PY'
+import sys
+from pathlib import Path
+
+path = Path(sys.argv[1])
+text = path.read_text()
+anchor = "        -e SUPERVISOR_NAME=hassio_supervisor \\\n"
+assert text.count(anchor) == 1
+path.write_text(text.replace(anchor, anchor +
+    "        -e GIT_CONFIG_COUNT=1 \\\n"
+    "        -e GIT_CONFIG_KEY_0=url.file:///data/store.git.insteadOf \\\n"
+    f"        -e GIT_CONFIG_VALUE_0={sys.argv[2]} \\\n"))
+PY
+docker cp "$scratch/supervisor-run.sh" "$lab:/tmp/supervisor-run.sh"
+docker exec -d "$lab" bash -c 'bash /tmp/supervisor-run.sh >/tmp/supervisor-qa.log 2>&1'
+supervisor_ready() {
+    ha supervisor info --raw-json | jq -e '.result == "ok" and .data.version == "2026.12.0"'
+}
+retry supervisor_ready
+ha supervisor info --raw-json | jq -r '.data | "Supervisor " + .version + " (" + .arch + ")"'
+
+api store/repositories --data-binary "{\"repository\":\"$store\"}" | jq -e '.result == "ok"'
+assert_store() {
+    api store | jq -e --arg store "$store" --arg app "$app" --arg version "$1" '
+      .result == "ok" and any(.data.repositories[]; .source == $store and .slug == "f617d9ba")
+      and any(.data.addons[]; .slug == $app and .version_latest == $version)'
+    test "$(inner exec hassio_supervisor git -C /data/apps/git/f617d9ba rev-parse HEAD)" = "$2"
+}
+assert_store 2026.622.0 "$baseline"
+ha apps install core_mosquitto --no-progress
+test "$(inner image inspect --format '{{.RepoDigests}}' "$mosquitto")" != '[]'
+ha apps start core_mosquitto --no-progress
+retry docker exec "$lab" bash -c ': </dev/tcp/127.0.0.1/1883'
+
+# The Supervisor bridge can reach its internal peers but not LibreLink Up.
+test "$(inner network inspect -f '{{index .Options "com.docker.network.bridge.name"}}' hassio)" = hassio
+docker exec "$lab" iptables -I DOCKER-USER -i hassio '!' -o hassio -j REJECT
+docker exec "$lab" ip6tables -I DOCKER-USER -i hassio '!' -o hassio -j REJECT
+ha apps install "$app" --no-progress
+inner image inspect "$old" --format '{{json .RepoDigests}}' |
+    jq -e 'any(.[]; endswith("sha256:80fc7b1f93ad436d27934819155740923bcffb6bed1146af63e54ad3681b9ef8"))'
+
+api "addons/$app/options" --data-binary '{"options":{"llu_email":"fixture@example.com","llu_password":"synthetic-only","llu_region":"EU","llu_timezone":"Europe/Berlin","client_id":"test-upgrade","glucose_unit":"mmol","topic_prefix":"gluco-hub/qa","log_level":"debug"}}' |
+    jq -e '.result == "ok"'
+app_data=$(docker exec "$lab" find /mnt/supervisor -name options.json -path "*/$app/options.json" -print -quit | xargs dirname)
+[[ "$app_data" == /mnt/supervisor/*/"$app" ]]
+docker exec "$lab" bash -ec 'mkdir -p "$1/state"; printf "synthetic-persistence\n" >"$1/state/upgrade-marker"' bash "$app_data"
+api "addons/$app/info" | jq -Se '.data.options | objects' >"$scratch/options-before.json"
+
+# Only the disposable lab's Docker daemon resolves GHCR to this private registry.
+# The images and Store manifest keep their original names.
+mkdir "$scratch/registry"
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=ghcr.io \
+    -addext subjectAltName=DNS:ghcr.io -keyout "$scratch/registry/key.pem" \
+    -out "$scratch/registry/cert.pem" 2>/dev/null
+docker cp "$scratch/registry" "$lab:/tmp/"
+docker exec "$lab" install -D /tmp/registry/cert.pem /etc/docker/certs.d/ghcr.io/ca.crt
+inner run -d --name qa-registry -v /tmp/registry:/certs:ro -e REGISTRY_HTTP_ADDR=:443 \
+    -e REGISTRY_HTTP_TLS_CERTIFICATE=/certs/cert.pem -e REGISTRY_HTTP_TLS_KEY=/certs/key.pem "$registry" >/dev/null
+registry_ip=$(inner inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' qa-registry)
+[[ "$registry_ip" =~ ^172\.[0-9.]+$ ]]
+docker exec "$lab" bash -ec 'printf "%s ghcr.io\n" "$1" >>/etc/hosts' bash "$registry_ip"
+retry docker exec "$lab" curl --cacert /tmp/registry/cert.pem -fsS https://ghcr.io/v2/
+test "$(docker exec "$lab" curl --cacert /tmp/registry/cert.pem -fsS -o /dev/null -w '%{remote_ip}' https://ghcr.io/v2/)" = "$registry_ip"
+docker save "$new" | docker exec -i "$lab" docker load
+inner push "$new"
+
+docker exec "$lab" git --git-dir=/mnt/supervisor/store.git update-ref refs/heads/main "$candidate"
+ha store reload
+assert_store "$version" "$candidate"
+api "addons/$app/info" | jq -e --arg version "$version" '.data | .update_available and .version_latest == $version'
+ha apps update "$app" --no-progress
+ha apps start "$app" --no-progress
+healthy() {
+    test "$(inner inspect --format '{{.State.Health.Status}}' "app_$app")" = healthy
+}
+retry healthy
+test "$(inner inspect --format '{{.Image}}' "app_$app")" = "$candidate_id"
+api "addons/$app/info" | jq -Se '.data.options | objects' >"$scratch/options-after.json"
+cmp "$scratch/options-before.json" "$scratch/options-after.json"
+test "$(inner exec "app_$app" cat /data/state/upgrade-marker)" = synthetic-persistence
+echo "PASS: same-ID Supervisor upgrade from 2026.622.0 to $version with preserved options, state and exact candidate image."
+
+# After recording the upgrade, re-install into an empty disposable app data directory.
+ha apps uninstall "$app" --no-progress
+ha apps install "$app" --no-progress
+api "addons/$app/options" --data-binary "{\"options\":{\"llu_accounts\":[{\"name\":\"fixture\",\"email\":\"new@example.com\",\"password\":\"synthetic-only\",\"region\":\"EU\",\"timezone\":\"UTC\"}],\"log_level\":\"debug\"}}" |
+    jq -e '.result == "ok"'
+ha apps start "$app" --no-progress
+retry healthy
+test "$(inner inspect --format '{{.Image}}' "app_$app")" = "$candidate_id"
+app_ip=$(inner inspect -f '{{.NetworkSettings.Networks.hassio.IPAddress}}' "app_$app")
+test "$(inner exec hassio_supervisor curl -fsS "http://$app_ip:8080/healthz" | jq -r .status)" = ok
+echo "PASS: fresh Supervisor install, multi-account startup and Ingress peer reachability with $app."
