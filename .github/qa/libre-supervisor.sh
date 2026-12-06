@@ -22,6 +22,10 @@ cleanup() {
         if ((status)); then
             docker exec "$lab" tail -n 40 /tmp/supervisor-qa.log || true
             docker exec "$lab" docker ps -a --format '{{.Names}} {{.Image}} {{.Status}}' || true
+            docker exec "$lab" docker inspect -f '{{json .State.Health}}' "app_$app" || true
+            docker exec "$lab" docker logs "app_$app" 2>&1 |
+                grep -Ei 'fatal:|error|nginx|mqtt connected|s6-' | tail -35 || true
+            sudo journalctl -k --no-pager -g "profile=\"$app\"" -n 20 || true
         fi
         docker rm -fv "$lab" >/dev/null || true
     fi
@@ -163,7 +167,11 @@ ha store reload
 assert_store "$version" "$candidate"
 ha apps info "$app" --raw-json | jq -e --arg version "$version" '.data | .update_available and .version_latest == $version'
 ha apps update "$app" --no-progress
-ha apps start "$app" --no-progress
+start_app() {
+    api "addons/$app/start" --max-time 150 -X POST |
+        jq -e 'if .result == "ok" then true else error(.message) end'
+}
+start_app
 healthy() {
     test "$(inner inspect --format '{{.State.Health.Status}}' "app_$app")" = healthy
 }
@@ -173,6 +181,7 @@ broker_connected() {
 retry healthy
 retry broker_connected
 test "$(inner inspect --format '{{.Image}}' "app_$app")" = "$candidate_id"
+test "$(inner inspect --format '{{.AppArmorProfile}}' "app_$app")" = "$app"
 ha apps info "$app" --raw-json | jq -Se '.data.options | objects' >"$scratch/options-after.json"
 cmp "$scratch/options-before.json" "$scratch/options-after.json"
 test "$(inner exec "app_$app" cat /data/state/upgrade-marker)" = synthetic-persistence
@@ -184,7 +193,7 @@ ha apps install "$app" --no-progress
 save_options <<'JSON'
 {"llu_accounts":[{"name":" \"fixture\" ","email":"new@example.com","password":"synthetic-only","region":"EU","timezone":"UTC"}],"log_level":"debug"}
 JSON
-ha apps start "$app" --no-progress
+start_app
 retry healthy
 retry broker_connected
 test "$(inner inspect --format '{{.Image}}' "app_$app")" = "$candidate_id"
