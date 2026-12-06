@@ -180,7 +180,9 @@ async def check_ingress():
         assert path.startswith("/api/hassio_ingress/")
         async with client.get(path) as response:
             assert response.status == 401, response.status
-        async with client.get(path, cookies={"ingress_session": cookie}, raise_for_status=True) as response:
+        # Send the browser cookie explicitly on this loopback test client.
+        async with client.get(path, headers={"Cookie": f"ingress_session={cookie}"}, allow_redirects=False) as response:
+            assert response.status == 200, response.status
             assert response.content_type == "text/event-stream", response.content_type
             assert (await response.content.readline()).startswith(b":")
     print("PASS: real Core sign-in and Supervisor ingress session returned SSE; no session returned 401.")
