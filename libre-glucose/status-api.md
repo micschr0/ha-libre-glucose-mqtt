@@ -2,7 +2,7 @@
 
 # HTTP Status API
 
-The upstream [`gluco-hub-rs`](https://github.com/micschr0/gluco-hub-rs) binary serves the HTTP Status API, binding to `0.0.0.0:8080` (set via `GLUCO_HUB__HTTP__BIND` in `run.sh`). This add-on only wires HA Ingress (`ingress: true`, `ingress_port: 8080` in `config.yaml`) to that listener.
+The upstream [`gluco-hub-rs`](https://github.com/micschr0/gluco-hub-rs) binary serves the HTTP Status API on `127.0.0.1:8081` inside the app. nginx forwards Home Assistant Ingress on port `8080` to that listener.
 
 Use the app's panel in Home Assistant or the Supervisor-issued Ingress URL. The app only accepts HTTP requests from the Supervisor proxy; its backend does not listen on the container network.
 
@@ -91,11 +91,11 @@ The array covers approximately the last 3 hours (up to 180 points at 1-minute in
 
 ### `GET /healthz` and `GET /metrics`
 
-Always public. No auth required.
+Available through the same authenticated Home Assistant Ingress as the other endpoints.
 
 ### `GET /glucose/latest`
 
-Bearer auth is optional — set `GLUCO_HUB__HTTP__BEARER_TOKEN` in the add-on configuration to require a token for `/glucose/*` routes. The `/healthz` and `/metrics` endpoints remain public regardless.
+Authenticate with Home Assistant to use this endpoint through Ingress.
 
 Returns latest cached reading, or `503` + error code `API001` if no reading is available.
 

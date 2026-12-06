@@ -9,8 +9,12 @@ set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
 EXAMPLES_MD="libre-glucose/examples.md"
-GLUCO_HUB_TAG="${GLUCO_HUB_TAG:-$(grep -oP 'GLUCO_HUB_TAG:\s*"?\K[^"\s]+' libre-glucose/build.yaml)}"
-IMAGE="ghcr.io/micschr0/gluco-hub:${GLUCO_HUB_TAG}"
+if [[ -n ${GLUCO_HUB_TAG:-} ]]; then
+    IMAGE="ghcr.io/micschr0/gluco-hub:${GLUCO_HUB_TAG}"
+else
+    IMAGE=$(awk '$1 == "FROM" && $NF == "upstream" { print $2 }' libre-glucose/Dockerfile)
+    test -n "$IMAGE"
+fi
 
 # Extract the first ```toml ... ``` block into a temp file.
 # Use /tmp directly (world-accessible) so Docker volume mount can read it.
@@ -38,7 +42,7 @@ python3 -c "import tomllib, sys; tomllib.load(open(sys.argv[1],'rb'))" "${TMP_TO
     || { echo "FAIL: TOML does not parse via tomllib"; exit 1; }
 
 for required in "per_source = true" "[source.sources.alex]" "[source.sources.sam]" "broker_host"; do
-    if ! grep -q "${required}" "${TMP_TOML}"; then
+    if ! grep -Fq "${required}" "${TMP_TOML}"; then
         echo "FAIL: TOML missing required content: ${required}"
         exit 1
     fi
