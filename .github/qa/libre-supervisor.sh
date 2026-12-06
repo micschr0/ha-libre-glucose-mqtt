@@ -46,7 +46,7 @@ save_options() {
         if .result == "ok" and (.data.options | type == "object")
         then .data.options else error(.message // "Missing options from Supervisor") end')
     jq -ce --argjson defaults "$defaults" '{options: ($defaults + .)}' |
-        api "v2/apps/$app/options" --data-binary @- |
+        api "addons/$app/options" --data-binary @- |
         jq -e 'if .result == "ok" then true else error(.message) end'
 }
 retry() {
