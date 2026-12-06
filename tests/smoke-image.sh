@@ -76,6 +76,8 @@ start() {
         fi
         sleep 1
     done
+    docker exec "$name-peer" curl --noproxy '*' -sS --max-time 2 \
+        -o /dev/null -w 'Ingress health HTTP %{http_code}\n' http://172.30.32.3:8080/healthz >&2 || true
     docker logs "$name-peer" >&2
     docker logs "$name-app" >&2
     return 1

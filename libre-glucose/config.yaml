@@ -3,9 +3,8 @@
 #
 # This app is a thin wrapper around the upstream gluco-hub-rs container
 # image (https://github.com/micschr0/gluco-hub-rs). All polling, MQTT, and
-# discovery logic lives upstream; this file only translates HA app
-# options + the Mosquitto service hand-off into GLUCO_HUB__* env vars that
-# the Rust binary already understands.
+# discovery logic lives upstream; this file declares the app options
+# from which the launcher builds the gluco-hub configuration.
 
 name: Libre Glucose MQTT Bridge
 slug: libre-glucose
@@ -55,15 +54,13 @@ init: false
 startup: services
 
 # Hard dependency on the MQTT service (Mosquitto app). HA Supervisor
-# refuses to start this app when no MQTT service is registered, and
-# `bashio::services 'mqtt' '*'` returns credentials automatically.
+# refuses to start this app when no MQTT service is registered.
 services:
   - mqtt:need
 
 # AppArmor: default is `true`, which auto-loads `apparmor.txt` next to
 # this file under the slug name (`libre-glucose`). The explicit profile
-# drops capabilities and confines filesystem writes to /data, earning
-# +1 on the Supervisor security rating.
+# limits capabilities and persistent writes.
 #
 # `boot: auto`, `stage: stable`, `apparmor: true` are all defaults and
 # omitted to keep the manifest minimal — addon-linter flags redundant
