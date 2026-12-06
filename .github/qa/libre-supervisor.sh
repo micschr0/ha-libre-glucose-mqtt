@@ -5,7 +5,7 @@ umask 077
 store=https://github.com/micschr0/ha-libre-glucose-mqtt
 app=f617d9ba_libre-glucose
 baseline=6e4ed9267c06899c44cffbecfec3cc6b79660eb6
-candidate=49194b831b1eff5d54e0b42645eeb553e8d9347c
+candidate=c4b6297b5df44271d8108646be6d302f65418f0d
 version=2026.1206.0
 image=ghcr.io/micschr0/libre-glucose
 old="$image:2026.622.0"
@@ -19,13 +19,13 @@ lab=
 cleanup() {
     local status=$?
     if [[ -n "$lab" ]]; then
-        if ((status)); then
+    if ((status)); then
             docker exec "$lab" tail -n 40 /tmp/supervisor-qa.log || true
             docker exec "$lab" docker ps -a --format '{{.Names}} {{.Image}} {{.Status}}' || true
             docker exec "$lab" docker inspect -f '{{json .State.Health}}' "app_$app" || true
             docker exec "$lab" docker logs "app_$app" 2>&1 |
                 grep -Ei 'fatal:|error|nginx|mqtt connected|s6-' | tail -35 || true
-            sudo journalctl -k --no-pager -g "profile=\"$app\"" -n 20 || true
+            sudo journalctl -k --no-pager -g "profile=\"$app\"" -n 30 || true
         fi
         docker rm -fv "$lab" >/dev/null || true
     fi
@@ -202,6 +202,8 @@ start_app
 retry healthy
 retry broker_connected
 test "$(inner inspect --format '{{.Image}}' "app_$app")" = "$candidate_id"
+test "$(inner inspect --format '{{.AppArmorProfile}}' "app_$app")" = "$app"
+test -z "$(inner exec "app_$app" find /data/state -maxdepth 1 -name upgrade-marker -print)"
 app_ip=$(inner inspect -f '{{.NetworkSettings.Networks.hassio.IPAddress}}' "app_$app")
 test "$(inner exec hassio_supervisor curl -fsS "http://$app_ip:8080/healthz" | jq -r .status)" = ok
 inner exec hassio_supervisor curl -sSN -D - --max-time 25 "http://$app_ip:8080/clock/events" >"$scratch/events" ||
