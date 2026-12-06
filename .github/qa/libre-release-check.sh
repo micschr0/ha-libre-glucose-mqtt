@@ -102,15 +102,16 @@ else:
     assert count == 1
     text, count = re.subn(r'git archive "\$candidate" libre-glucose.*?(?=\nlab=)', '', text, flags=re.DOTALL)
     assert count == 1
-    text, count = re.subn(r'docker cp "\$lab:/usr/bin/supervisor_run".*?(?=\necho \'Waiting for the pinned Supervisor)',
-        '''docker exec -d "$lab" bash -c '/usr/bin/supervisor_run >/tmp/supervisor-qa.log 2>&1'
-''', text, flags=re.DOTALL)
-    assert count == 1
-    replace('retry supervisor_ready\n', '''retry supervisor_ready
-inner exec hassio_supervisor git config --system url.file:///data/store.git.insteadOf "$store"
-''')
+    # Keep the temporary baseline rewrite on the lab's writable data volume.
+    replace(r'''    "        -e GIT_CONFIG_COUNT=1 \\\n"
+    "        -e GIT_CONFIG_KEY_0=url.file:///data/store.git.insteadOf \\\n"
+    f"        -e GIT_CONFIG_VALUE_0={sys.argv[2]} \\\n"))''',
+            r'''    "        -e GIT_CONFIG_GLOBAL=/data/qa-gitconfig \\\n"))''')
+    replace('docker exec -i "$lab" tee /tmp/supervisor-run.sh',
+            '''docker exec "$lab" git config --file /mnt/supervisor/qa-gitconfig url.file:///data/store.git.insteadOf "$store"
+docker exec -i "$lab" tee /tmp/supervisor-run.sh''')
     text, count = re.subn(r'# Only the disposable lab.s Docker daemon.*?(?=\nha store reload)',
-        '''inner exec hassio_supervisor git config --system --unset url.file:///data/store.git.insteadOf
+        '''docker exec "$lab" git config --file /mnt/supervisor/qa-gitconfig --unset url.file:///data/store.git.insteadOf
 test "$(inner exec hassio_supervisor git -C /data/apps/git/f617d9ba remote get-url origin)" = "$store"
 ''', text, flags=re.DOTALL)
     assert count == 1
