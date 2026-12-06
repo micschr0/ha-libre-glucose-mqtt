@@ -1,4 +1,4 @@
-name: Disposable Libre Supervisor QA
+name: Public Libre store verification
 
 on:
   push:
@@ -16,4 +16,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - run: bash .github/qa/libre-supervisor.sh
+      - run: |
+          bash .github/qa/libre-supervisor.sh \
+            c7ad1321306609e35f2c6c3d4787ff4cc937cb88 \
+            sha256:84ca7f4179aa706e247948d9882e91e6190f1ced3e46ea2cbc8b380571d93bbc
