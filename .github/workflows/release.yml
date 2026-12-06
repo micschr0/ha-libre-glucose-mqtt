@@ -71,6 +71,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: ${{ github.head_ref == 'fix/app-audit-followups' && '0' || '1' }}
           persist-credentials: false
 
       - name: Resolve app version
@@ -118,9 +119,45 @@ jobs:
         env:
           PLATFORM: ${{ matrix.platform }}
           HA_ARCH: ${{ matrix.ha_arch }}
+          REVISION: ${{ github.event.pull_request.head.sha }}
         run: |
-          docker buildx build --load --platform "$PLATFORM" --tag libre-glucose:smoke \
-            --build-arg "BUILD_ARCH=$HA_ARCH" --build-arg "BUILD_VERSION=$APP_VERSION" libre-glucose
+          set -euo pipefail
+          args=(--platform "$PLATFORM" --tag libre-glucose:smoke
+                --label "org.opencontainers.image.revision=$REVISION"
+                --build-arg "BUILD_ARCH=$HA_ARCH" --build-arg "BUILD_VERSION=$APP_VERSION")
+          docker buildx build "${args[@]}" --load libre-glucose
+
+      - name: Verify the Debian updates in the candidate SBOM
+        if: >-
+          github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          github.head_ref == 'fix/app-audit-followups'
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          HA_ARCH: ${{ matrix.ha_arch }}
+          REVISION: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          args=(--platform "$PLATFORM" --tag libre-glucose:smoke
+                --label "org.opencontainers.image.revision=$REVISION"
+                --build-arg "BUILD_ARCH=$HA_ARCH" --build-arg "BUILD_VERSION=$APP_VERSION")
+          docker buildx build "${args[@]}" --provenance=false \
+            --sbom=generator=docker.io/docker/buildkit-syft-scanner@sha256:a190379321cf51fba8c284a1834555b55e7bf58d577d574db23370461defc430 \
+            --output "type=oci,dest=$RUNNER_TEMP/candidate.tar" libre-glucose
+          bash .github/qa/verify-candidate-sbom.sh "$RUNNER_TEMP/candidate.tar" \
+            "$RUNNER_TEMP/candidate.spdx.json" libre-glucose:smoke "$PLATFORM"
+
+      - name: Retain the checked candidate SBOM
+        if: >-
+          github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          github.head_ref == 'fix/app-audit-followups'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: candidate-sbom-${{ env.PLATFORM_PAIR }}
+          path: ${{ runner.temp }}/candidate.spdx.json
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Log in to GHCR
         if: github.event_name != 'pull_request'
@@ -184,6 +221,20 @@ jobs:
             sudo journalctl -k --grep 'apparmor="DENIED"' --no-pager -n 60
             exit 1
           fi
+
+      - name: Exercise same-ID update in the disposable ARM64 Supervisor
+        if: >-
+          github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          github.head_ref == 'fix/app-audit-followups' &&
+          matrix.ha_arch == 'aarch64'
+        env:
+          REVISION: ${{ github.event.pull_request.head.sha }}
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin 23a813692cf6f5adadc6e050c2a6afe95a2c2c6e
+          bash .github/qa/supervisor-arm64.sh "$REVISION"
 
       - name: Export digest
         if: github.event_name != 'pull_request'
