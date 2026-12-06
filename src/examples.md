@@ -186,7 +186,7 @@ patient_id = "00000000-0000-0000-0000-000000000001"
 The MQTT sink section uses `broker_host` / `broker_port` — these are the field names required by the `gluco-hub` config loader. Bare `host` / `port` keys are rejected by `check-config` with `[CFG001] missing configuration field "sink.mqtt.broker_host"`.
 ```
 
-- **Multi-account limitations.** The generated TOML hard-codes `client_id = "ha"` and does not include `discovery_unit` — so MQTT discovery always advertises mg/dL regardless of your `glucose_unit` setting. The `client_id` and `discovery_unit` single-account options are not carried into multi-account mode.
+- **MQTT settings.** The example uses the default base client ID `ha` and the default discovery unit, mg/dL. The app applies your `client_id` and `glucose_unit` options in multi-account mode too.
 - **Validation.** Validated against the pinned upstream image `ghcr.io/micschr0/gluco-hub:2026.621.0` and returned **configuration ok**.
 
 ---

@@ -39,7 +39,7 @@ Each entry in `llu_accounts` accepts the following fields:
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `name` | string | yes | Source label. Used as the per-source MQTT topic segment — see [MQTT topics](#mqtt-topics) below. Must be unique within the list. |
+| `name` | string | yes | Unique source label and MQTT topic segment. Use letters, digits, underscores or hyphens. Keep existing labels to preserve topic names. |
 | `email` | string (email) | yes | LibreLink Up account email for this patient. |
 | `password` | string | yes | LibreLink Up account password. Never written to MQTT or logs. |
 | `region` | enum | yes | Regional API endpoint. Must match the LibreView account region. Options: `AE`, `AP`, `AU`, `CA`, `DE`, `EU`, `EU2`, `FR`, `JP`, `US`, `LA`, `RU`, `CN`. |
@@ -70,9 +70,9 @@ The health, stats, and discovery topics remain at the prefix level (`<prefix>/_h
 
 Each entry specifies its own `region`. Different accounts can target different regional API endpoints — useful when patients are registered in different countries. The region **must** match the account's LibreView region, not necessarily the patient's physical location.
 
-### Options that don't carry over
+### MQTT client IDs and units
 
-Two single-account options do not carry over to multi-account mode. The generated TOML hard-codes `client_id = "ha"` and does not pass `glucose_unit` to discovery — readings are always published in **mg/dL** regardless of the `glucose_unit` add-on option.
+`client_id` is the base for each source's MQTT client ID. `glucose_unit` sets the unit advertised by Home Assistant discovery for every source.
 
 ## Status API
 

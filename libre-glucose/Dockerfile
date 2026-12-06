@@ -1,70 +1,29 @@
-# syntax=docker/dockerfile:1@sha256:ecfaec9ed6d810b56388c508f4121597bfbba70d41a6dfeee4d8cad5f295fc32
-#
-# libre-glucose: Home Assistant Supervisor app (formerly add-on)
-# wrapper around gluco-hub-rs.
-#
-# Strategy: copy the pre-built gluco-hub binary out of the upstream
-# distroless image and lay it onto a HA-app Debian base (which ships
-# bashio + s6-overlay). The base is glibc-based to match the binary,
-# which is built against glibc in micschr0/gluco-hub-rs/Dockerfile.
+# syntax=docker/dockerfile:1.29@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
+FROM ghcr.io/micschr0/gluco-hub:2026.621.0@sha256:8b327b866a15ec350bcd812321dc71306a64247658554327c71cd44b9b377856 AS upstream
+FROM docker.io/library/nginx:1.30.8-trixie@sha256:755983e0e0e568e4c86297cc91485d7a6f9fb73e42d8a19cdba3eac9e8b8cfc9 AS proxy
+FROM ghcr.io/home-assistant/base-debian:trixie-2026.11.1@sha256:a7e1db1748f4b3c2d5c01d680f5f85ab32bfd3a0d320d1a9647e6a74e049ed9e AS runtime
 
-# Tag the upstream gluco-hub release used by this app. Bump this in
-# lockstep with `version:` in config.yaml so the binary version always
-# names the release it bundles. Renovate's customManagers keep this in
-# sync with build.yaml + config.yaml automatically.
-ARG GLUCO_HUB_TAG=2026.621.0
-
-# `BUILD_FROM` must be a GLOBAL ARG (declared before any FROM) so it
-# remains in scope at the final `FROM ${BUILD_FROM}` line. Declaring it
-# after the first FROM scopes it to the upstream stage only and leaves
-# the variable unresolved below.
-ARG BUILD_FROM
-
-# Pull the gluco-hub binary as a build context.
-FROM ghcr.io/micschr0/gluco-hub:${GLUCO_HUB_TAG} AS upstream
-
-# BUILD_FROM is supplied by the HA Supervisor build system; see
-# build.yaml for per-arch mappings. The tag IS pinned upstream via
-# that mapping, just not visible to hadolint here.
-# hadolint ignore=DL3006
-FROM ${BUILD_FROM}
-
-# The gluco-hub binary is a fully static-ish glibc executable; it does
-# not need any runtime libraries beyond what the HA Debian base ships.
 COPY --from=upstream /usr/local/bin/gluco-hub /usr/local/bin/gluco-hub
+COPY --from=proxy /usr/sbin/nginx /usr/sbin/nginx
+COPY --from=proxy /usr/share/doc/nginx/copyright /usr/share/doc/nginx/copyright
+COPY --chmod=755 run.sh /run.sh
+COPY --chmod=755 ingress-run /etc/services.d/ingress/run
+COPY config.jq /etc/gluco-hub/config.jq
+COPY nginx.conf /etc/nginx/nginx.conf
 
-# Entrypoint.
-COPY run.sh /run.sh
-RUN chmod a+x /run.sh
-
-# Standard add-on labels — fed by the Supervisor at build time.
 ARG BUILD_ARCH
-ARG BUILD_DATE
-ARG BUILD_DESCRIPTION
-ARG BUILD_NAME
-ARG BUILD_REF
-ARG BUILD_REPOSITORY
 ARG BUILD_VERSION
+LABEL io.hass.type="app" \
+      io.hass.arch="${BUILD_ARCH}" \
+      io.hass.version="${BUILD_VERSION}" \
+      io.hass.name="Libre Glucose MQTT Bridge" \
+      io.hass.description="Bridges LibreLink Up to MQTT" \
+      io.hass.url="https://github.com/micschr0/ha-libre-glucose-mqtt" \
+      org.opencontainers.image.source="https://github.com/micschr0/ha-libre-glucose-mqtt" \
+      org.opencontainers.image.licenses="AGPL-3.0-or-later"
 
-LABEL \
-    io.hass.name="${BUILD_NAME}" \
-    io.hass.description="${BUILD_DESCRIPTION}" \
-    io.hass.arch="${BUILD_ARCH}" \
-    io.hass.type="addon" \
-    io.hass.version="${BUILD_VERSION}" \
-    org.opencontainers.image.title="${BUILD_NAME}" \
-    org.opencontainers.image.description="${BUILD_DESCRIPTION}" \
-    org.opencontainers.image.source="https://github.com/${BUILD_REPOSITORY}" \
-    org.opencontainers.image.revision="${BUILD_REF}" \
-    org.opencontainers.image.version="${BUILD_VERSION}" \
-    org.opencontainers.image.created="${BUILD_DATE}" \
-    org.opencontainers.image.licenses="AGPL-3.0-or-later"
-
-# Liveness probe — replaces the deprecated Supervisor `watchdog:` field.
-# Tests the gluco-hub HTTP listener (bound to 0.0.0.0:8080 in run.sh).
-# `bash` is provided by the HA Debian base image; `/dev/tcp` is bash's
-# built-in virtual-FS for TCP connect, so no extra packages are needed.
+EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
-    CMD bash -c '</dev/tcp/127.0.0.1/8080' || exit 1
-
+    CMD ["/bin/sh", "-c", \
+         "curl -fsS --noproxy '*' --max-time 2 http://127.0.0.1:8081/healthz >/dev/null && test \"$(curl -sS --noproxy '*' --max-time 2 -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/healthz)\" = 403"]
 CMD ["/run.sh"]

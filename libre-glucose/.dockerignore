@@ -1,0 +1,5 @@
+*
+!run.sh
+!ingress-run
+!nginx.conf
+!config.jq

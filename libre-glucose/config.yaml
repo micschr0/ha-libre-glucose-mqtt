@@ -3,18 +3,15 @@
 #
 # This app is a thin wrapper around the upstream gluco-hub-rs container
 # image (https://github.com/micschr0/gluco-hub-rs). All polling, MQTT, and
-# discovery logic lives upstream; this file only translates HA app
-# options + the Mosquitto service hand-off into GLUCO_HUB__* env vars that
-# the Rust binary already understands.
+# discovery logic lives upstream; this file declares the app options
+# from which the launcher builds the gluco-hub configuration.
 
 name: Libre Glucose MQTT Bridge
 slug: libre-glucose
-version: "2026.621.0"
+version: "2026.1206.0"
 
-# Pre-built multi-arch image — release.yml publishes this on every tag
-# push, signed with cosign + SLSA build-provenance. HA Supervisor pulls
-# from here at install time; `build.yaml` and the local Dockerfile stay
-# as fallback for users who want to rebuild from source.
+# Supervisor pulls the image tag matching version. Publish it before
+# advancing the store manifest.
 image: ghcr.io/micschr0/libre-glucose
 description: >-
   Polls LibreLink Up glucose readings and publishes them to MQTT with
@@ -29,15 +26,12 @@ panel_title: Glucose Bridge
 # as redundant). Do not expose this panel to non-admin household/guest
 # accounts. Ingress itself still requires an authenticated HA session.
 
-# Ingress: HA Supervisor proxied access authenticated via the HA session.
-# Port 8080 is internal — only reachable via the Supervisor proxy, not
-# directly from the host or external network.
+# Ingress authenticates the HA session; nginx on port 8080 accepts only
+# the Supervisor peer. The backend listens on container loopback.
 ingress: true
 ingress_port: 8080
-ingress_stream: true
 
-# Minimum Home Assistant Core version. 2024.1 ships the addon_config map
-# type and the modern bashio::services API used by run.sh.
+# Existing minimum Home Assistant Core version.
 homeassistant: "2024.1.0"
 
 # gluco-hub-rs ships multi-arch manifests for linux/amd64 + linux/arm64
@@ -60,15 +54,13 @@ init: false
 startup: services
 
 # Hard dependency on the MQTT service (Mosquitto app). HA Supervisor
-# refuses to start this app when no MQTT service is registered, and
-# `bashio::services 'mqtt' '*'` returns credentials automatically.
+# refuses to start this app when no MQTT service is registered.
 services:
   - mqtt:need
 
 # AppArmor: default is `true`, which auto-loads `apparmor.txt` next to
 # this file under the slug name (`libre-glucose`). The explicit profile
-# drops capabilities and confines filesystem writes to /data, earning
-# +1 on the Supervisor security rating.
+# limits capabilities and persistent writes.
 #
 # `boot: auto`, `stage: stable`, `apparmor: true` are all defaults and
 # omitted to keep the manifest minimal — addon-linter flags redundant
@@ -76,21 +68,10 @@ services:
 #
 # /data is auto-mounted RW by the Supervisor; no explicit `map:` needed.
 #
-# Liveness probing is done via a Docker HEALTHCHECK directive in the
-# Dockerfile (the previous Supervisor `watchdog:` field is deprecated
-# in favour of native HEALTHCHECK).
-#
-# Ingress is enabled (see above) — the Supervisor proxy exposes the
-# gluco-hub HTTP API (port 8080) as an authenticated web UI in the HA
-# sidebar. No host network, no devices, no privileged caps — the app
-# talks outbound to LibreLink Up over HTTPS and to the in-cluster MQTT
-# broker only. No `image:` either: the local Dockerfile copies the
-# gluco-hub binary onto a HA Debian base (s6 + bashio), built on the
-# Supervisor at install time.
+# The launcher's unlinked configuration is held on tmpfs, never in /data.
+tmpfs: true
 
 options:
-  llu_email: ""
-  llu_password: ""
   llu_region: "EU"
   llu_patient_id: ""
   llu_timezone: "UTC"
@@ -108,8 +89,10 @@ options:
   log_level: "info"
 
 schema:
-  llu_email: email
-  llu_password: password
+  # Older installs can have empty strings saved alongside llu_accounts.
+  # The launcher requires both fields only in single-account mode.
+  llu_email: "str?"
+  llu_password: "password?"
   llu_region: "list(AE|AP|AU|CA|DE|EU|EU2|FR|JP|US|LA|RU|CN)"
   llu_patient_id: "str?"
   llu_timezone: "str"

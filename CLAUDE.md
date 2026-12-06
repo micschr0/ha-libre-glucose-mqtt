@@ -4,28 +4,23 @@ Home Assistant add-on bridge wrapping gluco-hub-rs. Shell scripts + Docker, no R
 
 ## Version alignment
 
-- `config.yaml version:` → HA Supervisor pull tag (`ghcr.io/.../libre-glucose:<version>`). Must match an existing GHCR image.
-- `build.yaml GLUCO_HUB_TAG` → upstream gluco-hub-rs image tag (Renovate-managed).
-- `config.yaml`, `build.yaml`, `Dockerfile ARG` — all three must align after manual bump. CI drift-check catches 2 of 3.
-- `GLUCO_HUB_TAG` also appears in `ci.yml` (×3, CI build-args) — Renovate-managed via a customManager, NOT covered by the drift-check.
+- `libre-glucose/config.yaml` declares the app version and Supervisor pull tag. Publish the exact version before it reaches the default store branch.
+- The upstream gluco-hub version and digest live in `libre-glucose/Dockerfile`. The app version is independent.
 
 ## Testing
 
-- `tests/test-run-sh.sh` — single-account env assertions (19 vars).
-- `tests/test-run-sh-multi.sh` — multi-account TOML generation assertions (per-source sections, MQTT creds, `per_source=true`).
-- `tests/test-check-config.sh` — feeds env into `gluco-hub check-config` via Docker.
-- `tests/mock-bashio.sh` — mocks all `bashio::config` keys and `bashio::services` calls.
+- `bash tests/test-config-render.sh` verifies typed saved options, account selection and credential encoding.
+- `bash tests/smoke-image.sh IMAGE` executes S6, Bashio, nginx and gluco-hub with synthetic options and an isolated MQTT service API fixture. Release CI runs it natively on each platform.
 
-## Bash gotchas
+## Runtime
 
-- `bashio::services` vars: `MQTT_USERNAME` / `MQTT_PASSWORD` (not `MQTT_USER` / `MQTT_PW`)
-- Undefined vars in heredocs (`<<TOML`) are **not** caught by `set -u` — silently expand to empty
-- Multi-account `llu_accounts` array → TOML via `printf` + heredoc, one section per entry
-- Multi-account TOML is validated via `gluco-hub check-config` before `exec` (run.sh pre-flight); single-account uses ENV, no TOML.
+- Supervisor provides MQTT discovery and `/data/options.json`. Keep the persistent `/data/state` path and existing app slug.
+- The launcher renders TOML with jq to an unlinked file in tmpfs and runs `gluco-hub check-config` before `exec`. Do not log options, MQTT service responses or raw preflight errors.
+- Ingress listens on port 8080 and accepts only the Supervisor's network peer. The upstream HTTP server listens on loopback.
 
 ## Release
 
 - CalVer: `YYYY.0M0D.PATCH` (e.g. 2026.607.0). Tag as `vYYYY.0M0D.PATCH`.
 - CHANGELOG.md section header must match tag version or GitHub Release step fails
-- `git reset HEAD .claude/ .planning/` before release commits (infrastructure is not source code)
+- Prepare the release on a PR branch and follow the review, synthetic Supervisor validation, tagging and store promotion steps in the README. Do not push directly to `main`.
 - Release image tags: `:2026.607.0`, `:latest`, `:stable`, `:sha-<short>`

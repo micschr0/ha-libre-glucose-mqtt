@@ -8,7 +8,7 @@ A Home Assistant add-on that polls your **LibreLink Up** glucose readings and pu
 
 ## Quick start
 
-1. In Home Assistant, open **Settings → Add-ons → Add-on Store**.
+1. In Home Assistant, open **Settings → Apps → Install app**.
 2. Click the **⋮** menu (top right) → **Repositories**.
 3. Add:
    ```
@@ -37,7 +37,7 @@ The add-on is a thin, auditable wrapper around the open-source [`gluco-hub-rs`](
 
 | Requirement | Notes |
 |---|---|
-| **Home Assistant OS or Supervised** | Supervisor required; Container installs cannot run add-ons. |
+| **Home Assistant OS** | Home Assistant Container cannot run Supervisor apps. |
 | **Mosquitto broker** add-on + **MQTT** integration | The add-on requires an MQTT service to start. |
 | **LibreLink Up account** | At least one active connection (typically a family-share invitation from a Libre 2 or Libre 3 sensor wearer). |
 | **Architecture** | `amd64`, `aarch64` (RPi 3 in 64-bit works). 32-bit ARM (`armv7`, `armhf`) and `i386` are not supported. |

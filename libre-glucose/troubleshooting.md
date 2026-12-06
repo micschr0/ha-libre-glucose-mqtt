@@ -46,10 +46,10 @@ LibreLink Up API
 ┌──────────────────────────────────────┐
 │ libre-glucose app                    │
 │  ┌────────────────────────────────┐  │
-│  │ run.sh (bashio)                │  │
+│  │ run.sh (Bashio)                │  │
 │  │  • read /data/options.json     │  │
-│  │  • bashio::services mqtt       │  │
-│  │  • export GLUCO_HUB__*         │  │
+│  │  • query Supervisor MQTT API   │  │
+│  │  • render private TOML in RAM   │  │
 │  └────────────────────────────────┘  │
 │  ┌────────────────────────────────┐  │
 │  │ /usr/local/bin/gluco-hub run   │  │

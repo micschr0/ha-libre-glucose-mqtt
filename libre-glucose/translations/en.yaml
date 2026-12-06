@@ -2,13 +2,13 @@ configuration:
   llu_email:
     name: LibreLink Up email
     description: >-
-      The email address of your LibreLink Up account. This is the
-      account that receives shares from the Libre 2/3 sensor wearer.
+      The email address of your LibreLink Up account. Required only
+      when the account list below is empty.
   llu_password:
     name: LibreLink Up password
     description: >-
-      The password of your LibreLink Up account. Stored only in the
-      add-on options DB; never written to MQTT or logs.
+      The password of your LibreLink Up account. Required only when
+      the account list below is empty.
   llu_region:
     name: LibreLink Up region
     description: >-
@@ -63,6 +63,25 @@ configuration:
       MQTT client id (1-23 characters, letters/digits/dash/underscore).
       Also appears in the HA discovery unique-id, so changing it
       orphans previously-published entities.
+  llu_accounts:
+    name: LibreLink Up accounts
+    description: When set, these accounts replace the single-account fields.
+    fields:
+      name:
+        name: Source label
+        description: Use a unique MQTT topic segment with letters, digits, underscores or hyphens.
+      email:
+        name: Email
+      password:
+        name: Password
+      region:
+        name: Region
+      patient_id:
+        name: Patient ID
+      timezone:
+        name: Timezone
+      version:
+        name: API version override
   log_level:
     name: Log level
     description: >-

@@ -16,17 +16,17 @@ Install the add-on, set your LibreLink Up email, password, and region, and watch
 
 You need three things before you click **Install**:
 
-- **Home Assistant OS or Supervised.** Container installations cannot run add-ons.
+- **Home Assistant OS.** Home Assistant Container cannot run Supervisor apps.
 - **Mosquitto broker add-on** installed and started, and the **MQTT integration** configured. The add-on refuses to start without an MQTT service.
 - **A LibreLink Up account** with at least one active connection — typically a family-share invitation from a Libre 2 or Libre 3 sensor wearer.
 
 > **Don't disable the Mosquitto broker after install.** This add-on depends on it and will refuse to start.
 
-If Mosquitto is not yet installed: open **Settings → Add-ons → Add-on Store**, search for *Mosquitto broker*, install it, then add the **MQTT** integration under **Settings → Devices & Services → Add Integration → MQTT**.
+If Mosquitto is not yet installed: open **Settings → Apps → Install app**, search for *Mosquitto broker*, install it, then add the **MQTT** integration under **Settings → Devices & Services → Add Integration → MQTT**.
 
 ## Install
 
-1. In Home Assistant, open **Settings → Add-ons → Add-on Store**.
+1. In Home Assistant, open **Settings → Apps → Install app**.
 2. Click the **⋮** menu (top right) → **Repositories**.
 3. Add the repository URL:
 
@@ -46,7 +46,7 @@ Three fields are required. Fill them, leave everything else on defaults, then cl
 | Field | Example | Notes |
 |---|---|---|
 | `llu_email` | `anna@example.com` | The account that holds the family-share invitation. |
-| `llu_password` | `correct-horse-battery-staple` | Stored only in the add-on options; never written to MQTT or logs. |
+| `llu_password` | `correct-horse-battery-staple` | Keep this private. Supervisor stores options in private app data; the launcher keeps its generated copy in memory. |
 | `llu_region` | `EU` | Must match your **LibreView account region** — not your physical country. See below. |
 
 Valid regions: `AE`, `AP`, `AU`, `CA`, `DE`, `EU`, `EU2`, `FR`, `JP`, `US`, `LA`, `RU`, `CN`.

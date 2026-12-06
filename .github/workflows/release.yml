@@ -30,7 +30,7 @@ on:
 # in-flight build might be the one a user is about to pull. PRs are
 # safe to cancel on rebase.
 concurrency:
-  group: release-${{ github.ref }}
+  group: ${{ github.ref_type == 'tag' && 'release-stable-channel' || format('release-{0}', github.ref) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -57,38 +57,68 @@ jobs:
         include:
           - platform: linux/amd64
             runner: ubuntu-latest
-            build_from: ghcr.io/home-assistant/amd64-base-debian:bookworm
+            ha_arch: amd64
           - platform: linux/arm64
             runner: ubuntu-24.04-arm
-            build_from: ghcr.io/home-assistant/aarch64-base-debian:bookworm
+            ha_arch: aarch64
     steps:
       # Docker build + push to ghcr.io → audit policy (registry egress
       # is intrinsic to the job).
-      - uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: audit
 
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
 
-      - name: Compute env
-        run: |
-          {
-            echo "BUILD_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-            # "linux/arm64" → "linux-arm64", used as artifact suffix
-            echo "PLATFORM_PAIR=${PLATFORM//\//-}"
-            # Parse "linux/amd64" → "amd64" for the HA add-on BUILD_ARCH label
-            echo "BUILD_ARCH=${PLATFORM##*/}"
-          } >> "$GITHUB_ENV"
+      - name: Resolve app version
         env:
           PLATFORM: ${{ matrix.platform }}
+          REF_NAME: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
+        run: |
+          version=$(sed -nE 's/^version: "([^"]+)"$/\1/p' libre-glucose/config.yaml)
+          if [[ ! "$version" =~ ^[0-9]{4}\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]]; then
+            echo "::error::Expected a quoted App CalVer in config.yaml"
+            exit 1
+          fi
+          if [[ "$REF_TYPE" == tag && "$REF_NAME" != "v$version" ]]; then
+            echo "::error::Release tag and app version disagree"
+            exit 1
+          fi
+          {
+            echo "APP_VERSION=$version"
+            echo "PLATFORM_PAIR=${PLATFORM//\//-}"
+          } >> "$GITHUB_ENV"
 
-      - uses: docker/setup-buildx-action@bb05f3f5519dd87d3ba754cc423b652a5edd6d2c # v4.2.0
+      - &install-buildx
+        name: Install pinned Buildx
+        run: |
+          image=docker.io/docker/buildx-bin:0.39.1@sha256:65035f720fc63f266620394a62edcde2318b3611ceb50b77af984578d011a0d6
+          container=$(docker create --entrypoint /buildx "$image")
+          trap 'docker rm "$container" >/dev/null' EXIT
+          install -d "$HOME/.docker/cli-plugins"
+          docker cp "$container:/buildx" "$HOME/.docker/cli-plugins/docker-buildx"
+          docker buildx version
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver-opts: image=docker.io/moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c
+
+      - name: Build app on its native architecture
+        if: github.event_name == 'pull_request'
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          HA_ARCH: ${{ matrix.ha_arch }}
+        run: |
+          docker buildx build --load --platform "$PLATFORM" --tag libre-glucose:smoke \
+            --build-arg "BUILD_ARCH=$HA_ARCH" --build-arg "BUILD_VERSION=$APP_VERSION" libre-glucose
 
       - name: Log in to GHCR
         if: github.event_name != 'pull_request'
-        uses: docker/login-action@af1e73f918a031802d376d3c8bbc3fe56130a9b0 # v4.4.0
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
@@ -99,6 +129,7 @@ jobs:
       # builds push by digest and have no human-readable tag of their
       # own.
       - name: Compute image labels
+        if: github.event_name != 'pull_request'
         id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
@@ -108,40 +139,45 @@ jobs:
             org.opencontainers.image.description=Home Assistant app bridging LibreLink Up to MQTT
 
       - name: Build & push by digest
+        if: github.event_name != 'pull_request'
         id: build
-        uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7.3.0
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           # The Dockerfile and run.sh live under libre-glucose/.
           context: ./libre-glucose
           platforms: ${{ matrix.platform }}
           labels: ${{ steps.meta.outputs.labels }}
-          # HA-Supervisor passes these as build-args at install time;
-          # we mirror that contract here so the published image carries
-          # the same labels as a Supervisor-built one.
           build-args: |
-            BUILD_FROM=${{ matrix.build_from }}
-            BUILD_ARCH=${{ env.BUILD_ARCH }}
-            BUILD_DATE=${{ env.BUILD_DATE }}
-            BUILD_DESCRIPTION=Home Assistant app bridging LibreLink Up to MQTT
-            BUILD_NAME=libre-glucose
-            BUILD_REF=${{ github.sha }}
-            BUILD_REPOSITORY=${{ github.repository }}
-            BUILD_VERSION=${{ github.ref_name }}
+            BUILD_ARCH=${{ matrix.ha_arch }}
+            BUILD_VERSION=${{ env.APP_VERSION }}
           # Per-platform cache scope so the two matrix jobs don't evict
           # each other.
           cache-from: type=gha,scope=${{ env.PLATFORM_PAIR }}
           cache-to: type=gha,mode=max,scope=${{ env.PLATFORM_PAIR }}
-          # PRs build but don't push. Non-PR runs push by digest only —
-          # the merge job assembles the multi-arch manifest with proper
-          # tags.
-          outputs: |
-            ${{ github.event_name == 'pull_request'
-              && 'type=cacheonly'
-              || format('type=image,name={0}/{1},push-by-digest=true,name-canonical=true,push=true', env.REGISTRY, env.IMAGE_NAME) }}
+          outputs: type=image,name=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }},push-by-digest=true,name-canonical=true,push=true
           # Provenance default for public repos is mode=max since
           # build-push-action v6 — leaving implicit. SBOM must be opted
           # into explicitly.
           sbom: true
+
+      - name: Exercise the exact image with AppArmor enforced
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+          SMOKE_APPARMOR: libre-glucose
+        run: |
+          docker info --format '{{json .SecurityOptions}}' | jq -e 'any(.[]; . == "name=apparmor")'
+          sudo apparmor_parser -r -K libre-glucose/apparmor.txt
+          sudo grep -Fx "$SMOKE_APPARMOR (enforce)" /sys/kernel/security/apparmor/profiles
+          image=libre-glucose:smoke
+          if [[ -n "$DIGEST" ]]; then
+            image="${REGISTRY}/${IMAGE_NAME}@${DIGEST}"
+            docker pull --platform "$PLATFORM" "$image"
+          fi
+          if ! bash tests/smoke-image.sh "$image"; then
+            sudo journalctl -k --grep 'apparmor="DENIED"' --no-pager -n 60
+            exit 1
+          fi
 
       - name: Export digest
         if: github.event_name != 'pull_request'
@@ -153,7 +189,7 @@ jobs:
 
       - name: Upload digest
         if: github.event_name != 'pull_request'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: digest-${{ env.PLATFORM_PAIR }}
           path: /tmp/digests/*
@@ -174,21 +210,37 @@ jobs:
     steps:
       # Docker push to ghcr.io + cosign keyless signing (Sigstore:
       # fulcio/rekor) + attestation → audit policy.
-      - uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: audit
 
       - name: Download digests
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: /tmp/digests
           pattern: digest-*
           merge-multiple: true
 
-      - uses: docker/setup-buildx-action@bb05f3f5519dd87d3ba754cc423b652a5edd6d2c # v4.2.0
+      - *install-buildx
+
+      - name: Require an unused version tag
+        if: github.ref_type == 'tag'
+        env:
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          token=$(curl -fsS --get "https://${REGISTRY}/token" \
+            --data-urlencode "service=${REGISTRY}" --data-urlencode "scope=repository:${IMAGE_NAME}:pull" |
+            jq -er .token)
+          manifest=$(curl -sS -H "Authorization: Bearer ${token}" \
+            -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json' \
+            "https://${REGISTRY}/v2/${IMAGE_NAME}/manifests/${REF_NAME#v}")
+          if ! jq -e '.errors | length == 1 and .[0].code == "MANIFEST_UNKNOWN"' <<< "$manifest" >/dev/null; then
+            echo "::error::Version tag already exists or could not be checked; refusing to overwrite it"
+            exit 1
+          fi
 
       - name: Log in to GHCR
-        uses: docker/login-action@af1e73f918a031802d376d3c8bbc3fe56130a9b0 # v4.4.0
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
@@ -229,44 +281,33 @@ jobs:
             type=semver,pattern={{major}},enable=${{ !contains(github.ref, '-') }}
             type=sha,format=short
 
-      - name: Create manifest list & push
+      - name: Create manifest by commit
+        id: manifest
         working-directory: /tmp/digests
-        # Build the argv as a bash array so values containing spaces or
-        # shell-meaningful chars (e.g. "->", "--flag=") cannot be
-        # word-split into stray flags — closes a CWE-88 argument-
-        # injection footgun.
+        env:
+          SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
           args=()
-          while IFS= read -r tag; do
-            args+=(-t "$tag")
-          done < <(jq -r '.tags[]' <<< "$DOCKER_METADATA_OUTPUT_JSON")
           while IFS= read -r ann; do
             args+=(--annotation "$ann")
           done < <(jq -r '.annotations[]? // empty' <<< "$DOCKER_METADATA_OUTPUT_JSON")
           for digest in *; do
             args+=("${REGISTRY}/${IMAGE_NAME}@sha256:${digest}")
           done
-          docker buildx imagetools create "${args[@]}"
-
-      - name: Inspect manifest
-        env:
-          IMAGE_REF: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.meta.outputs.version }}
-        run: |
-          docker buildx imagetools inspect "$IMAGE_REF"
-
-      - name: Resolve manifest digest
-        id: manifest
-        env:
-          IMAGE_REF: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.meta.outputs.version }}
-        run: |
-          digest=$(docker buildx imagetools inspect \
-            "$IMAGE_REF" \
-            --format '{{json .Manifest.Digest}}' | tr -d '"')
+          image="${REGISTRY}/${IMAGE_NAME}"
+          metadata="$RUNNER_TEMP/manifest.json"
+          docker buildx imagetools create --metadata-file "$metadata" -t "$image:sha-${SHA:0:7}" "${args[@]}"
+          digest=$(jq -er '."containerimage.descriptor".digest | select(test("^sha256:[0-9a-f]{64}$"))' "$metadata")
+          docker buildx imagetools inspect --raw "$image@$digest" | jq -e --arg sha "$SHA" '
+            .annotations["org.opencontainers.image.revision"] == $sha and
+            ([.manifests[] | select(.platform.os == "linux") | .platform.architecture] | sort == ["amd64","arm64"])'
           echo "digest=${digest}" >> "$GITHUB_OUTPUT"
 
       - name: Install cosign
-        uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.6
 
       # Sign the manifest-list digest. One signature covers every tag
       # pointing at the same digest — re-tagging doesn't invalidate it.
@@ -274,30 +315,36 @@ jobs:
         env:
           IMAGE: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
           DIGEST: ${{ steps.manifest.outputs.digest }}
-          # Pass workflow context through env vars rather than expanding
-          # ${{ ... }} directly inside run: — avoids any template-injection
-          # surface (zizmor/template-injection) even though these GitHub
-          # context values are not attacker-controlled.
-          REPO: ${{ github.repository }}
-          WORKFLOW: ${{ github.workflow }}
-          REF: ${{ github.sha }}
         run: |
-          cosign sign --yes \
-            -a "repo=${REPO}" \
-            -a "workflow=${WORKFLOW}" \
-            -a "ref=${REF}" \
-            "${IMAGE}@${DIGEST}"
+          cosign sign --yes "${IMAGE}@${DIGEST}"
 
       # Pushes a Sigstore-signed SLSA provenance bundle to the registry,
       # discoverable in the GitHub UI and verifiable via:
       #   gh attestation verify oci://ghcr.io/<owner>/libre-glucose:<tag> \
       #     --owner <owner>
       - name: Attest build provenance
-        uses: actions/attest-build-provenance@0f67c3f4856b2e3261c31976d6725780e5e4c373 # v4.1.1
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-name: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
           subject-digest: ${{ steps.manifest.outputs.digest }}
           push-to-registry: true
+
+      - name: Verify signature and publish channels
+        env:
+          DIGEST: ${{ steps.manifest.outputs.digest }}
+          IDENTITY: ${{ github.server_url }}/${{ github.workflow_ref }}
+        run: |
+          set -euo pipefail
+          image="${REGISTRY}/${IMAGE_NAME}@${DIGEST}"
+          cosign verify --certificate-identity "$IDENTITY" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com "$image" >/dev/null
+          args=()
+          while IFS= read -r tag; do
+            args+=(-t "$tag")
+          done < <(jq -r '.tags[] | select(test(":sha-[0-9a-f]{7}$") | not)' <<< "$DOCKER_METADATA_OUTPUT_JSON")
+          if ((${#args[@]})); then
+            docker buildx imagetools create "${args[@]}" "$image"
+          fi
 
   # Publish a GitHub Release for v* tags, with notes lifted from the
   # matching ## [X.Y.Z] section in libre-glucose/CHANGELOG.md. Runs only
@@ -315,7 +362,7 @@ jobs:
     steps:
       # gh CLI against github.com / api.github.com only → egress
       # blocked to GitHub endpoints.
-      - uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: block
           allowed-endpoints: >
@@ -324,7 +371,7 @@ jobs:
             codeload.github.com:443
             objects.githubusercontent.com:443
 
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -364,17 +411,8 @@ jobs:
           else
             prerelease_flag=(--latest)
           fi
-          # Idempotent: if a release already exists (manual backfill, or
-          # workflow re-run), update its notes instead of failing.
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release edit "$TAG" \
-              --title "$TAG" \
-              --notes-file "$NOTES" \
-              "${prerelease_flag[@]}"
-          else
-            gh release create "$TAG" \
-              --title "$TAG" \
-              --notes-file "$NOTES" \
-              --verify-tag \
-              "${prerelease_flag[@]}"
-          fi
+          gh release create "$TAG" \
+            --title "$TAG" \
+            --notes-file "$NOTES" \
+            --verify-tag \
+            "${prerelease_flag[@]}"

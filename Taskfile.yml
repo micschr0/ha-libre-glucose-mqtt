@@ -4,14 +4,9 @@
 # Usage: install go-task (`brew install go-task` / `apt install
 # go-task`) then `task <name>`. See `task --list` for all targets.
 #
-# Versions are managed exclusively through these tasks. Manual edits
-# to config.yaml's `version:` risk drift between source, tag, and
-# published image.
+# Prepare the app version locally before publishing the reviewed artifact.
 
 version: '3'
-
-vars:
-  ADDON_DIR: libre-glucose
 
 tasks:
   default:
@@ -20,34 +15,14 @@ tasks:
       - task --list-all
 
   test:
-    desc: Run the ENV-mapping smoke test locally
+    desc: Check saved options and generated configuration
     cmds:
-      - bash tests/test-run-sh.sh
+      - bash tests/test-config-render.sh
 
   docs:
     desc: Serve the Docsify site locally at http://127.0.0.1:3000 (no build step)
     cmds:
       - python3 -m http.server 3000
-
-  drift-check:
-    desc: Assert Dockerfile / build.yaml / config.yaml carry the same upstream tag
-    cmds:
-      - |
-        set -euo pipefail
-        DOCKERFILE_TAG=$(grep -oP 'ARG GLUCO_HUB_TAG=\K\S+' {{.ADDON_DIR}}/Dockerfile)
-        BUILD_TAG=$(grep -oP 'GLUCO_HUB_TAG:\s*"?\K[^"\s]+' {{.ADDON_DIR}}/build.yaml)
-        CONFIG_VERSION=$(grep -oP '^version:\s*"?\K[^"\s]+' {{.ADDON_DIR}}/config.yaml)
-        printf "Dockerfile  : %s\nbuild.yaml  : %s\nconfig.yaml : %s\n" \
-          "$DOCKERFILE_TAG" "$BUILD_TAG" "$CONFIG_VERSION"
-        if [ "$DOCKERFILE_TAG" != "$BUILD_TAG" ]; then
-          echo "DRIFT: Dockerfile != build.yaml" >&2
-          exit 1
-        fi
-        if [ "$DOCKERFILE_TAG" != "$CONFIG_VERSION" ]; then
-          echo "DRIFT: Dockerfile != config.yaml" >&2
-          exit 1
-        fi
-        echo "OK: upstream-tag refs agree on $DOCKERFILE_TAG"
 
   release:dry:
     desc: Preview what `task release` would do (no commit, no tag, no push)
@@ -55,16 +30,11 @@ tasks:
       - bash scripts/release.sh --dry-run
 
   release:
-    desc: Cut today's CalVer release — tag the current `version:` in config.yaml and push
+    desc: Prepare today's app CalVer on a clean PR branch (no tag or push)
     cmds:
-      - bash scripts/release.sh
-
-  release:patch:
-    desc: Same-day patch — bump PATCH, tag, push (use when a release for today already exists)
-    cmds:
-      - bash scripts/release.sh --patch
+      - bash scripts/release.sh --prepare
 
   release:rc:
-    desc: Pre-release — appends `-rc.N` to today's CalVer and pushes to the :testing channel
+    desc: Prepare a pre-release version locally (no tag or push)
     cmds:
       - bash scripts/release.sh --rc

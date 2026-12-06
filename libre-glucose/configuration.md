@@ -83,7 +83,7 @@ Poll interval in seconds. Range: 30–600. Default: `60`. Values below 30 waste 
 
 #### `glucose_unit`
 
-Sensor state unit: `mgdl` for mg/dL, `mmol` for mmol/L. Default: `mgdl`. In multi-account mode (`llu_accounts`) this option does not affect MQTT discovery — discovery always advertises mg/dL regardless.
+Sensor state unit for MQTT discovery: `mgdl` for mg/dL, `mmol` for mmol/L. Default: `mgdl`. Applies to all configured accounts.
 
 #### `llu_patient_id`
 
@@ -101,9 +101,7 @@ MQTT topic prefix. Default: `gluco-hub/ha`. Readings publish to `<prefix>/glucos
 
 #### `client_id`
 
-MQTT client ID. 1–23 characters, alphanumeric, `-`, or `_`. Default: `ha`. Appears in the HA discovery unique ID — changing it orphans previously published entities. In multi-account mode (`llu_accounts`), this option is ignored and `client_id = "ha"` is hard-coded.
-
-> **Don't set `client_id` in multi-account mode.** The generated TOML hard-codes `client_id = "ha"` and the option is silently ignored.
+Base MQTT client ID. Use 1–23 letters, digits, hyphens or underscores. Default: `ha`. In multi-account mode each source adds its name to the client ID. Changing the ID can leave previously discovered Home Assistant entities behind.
 
 #### `llu_version`
 
