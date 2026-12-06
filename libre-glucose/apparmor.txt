@@ -1,3 +1,4 @@
+abi <abi/3.0>,
 #include <tunables/global>
 
 # Profile name MUST match the app slug. Supervisor loads this file
@@ -97,7 +98,8 @@ profile libre-glucose flags=(attach_disconnected,mediate_deleted) {
   # internal Mosquitto add-on. No raw sockets, no SCTP.
   network inet stream,
   network inet6 stream,
-  network unix stream,
+  # s6 IPC and Bashio's Supervisor socket.
+  unix type=stream,
   # DNS resolution.
   network inet dgram,
   network inet6 dgram,

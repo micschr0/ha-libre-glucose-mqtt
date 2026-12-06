@@ -5,6 +5,11 @@ def toml:
 def nonempty_string:
   type == "string" and length > 0;
 
+def source_label:
+  # Older launchers inserted saved labels directly into TOML table names.
+  gsub("\\A[ \t]+|[ \t]+\\z"; "")
+  | sub("\\A(?<quote>[\"'])(?<label>[A-Za-z0-9_-]+)\\k<quote>\\z"; .label);
+
 def fields:
   to_entries[] | select(.value != null and .value != "") | "\(.key) = \(.value | toml)";
 
@@ -17,13 +22,14 @@ def account:
 
 .[0] as $options
 | .[1] as $mqtt
-| ($options.llu_accounts // []) as $accounts
+| ($options.llu_accounts // []) as $saved_accounts
 | if length != 2 or ($options | type) != "object" or ($mqtt | type) != "object" or
-     ($accounts | type) != "array" or ($mqtt.host | nonempty_string | not) or
+     ($saved_accounts | type) != "array" or ($mqtt.host | nonempty_string | not) or
      ($mqtt.port | type) != "number"
   then error("invalid options or MQTT service")
   else
-    "[http]",
+    ($saved_accounts | map(.name |= if type == "string" then source_label else . end)) as $accounts
+    | "[http]",
     "bind = \"127.0.0.1:8081\"",
     "[state]",
     "dir = \"/data/state\"",

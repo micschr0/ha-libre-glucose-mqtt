@@ -70,6 +70,7 @@ jobs:
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
 
       - name: Resolve app version
@@ -231,7 +232,7 @@ jobs:
             --data-urlencode "service=${REGISTRY}" --data-urlencode "scope=repository:${IMAGE_NAME}:pull" |
             jq -er .token)
           manifest=$(curl -sS -H "Authorization: Bearer ${token}" \
-            -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json' \
+            -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json' \
             "https://${REGISTRY}/v2/${IMAGE_NAME}/manifests/${REF_NAME#v}")
           if ! jq -e '.errors | length == 1 and .[0].code == "MANIFEST_UNKNOWN"' <<< "$manifest" >/dev/null; then
             echo "::error::Version tag already exists or could not be checked; refusing to overwrite it"
@@ -294,12 +295,13 @@ jobs:
           for digest in *; do
             args+=("${REGISTRY}/${IMAGE_NAME}@sha256:${digest}")
           done
-          image="${REGISTRY}/${IMAGE_NAME}:sha-${SHA:0:7}"
-          docker buildx imagetools create -t "$image" "${args[@]}"
-          docker buildx imagetools inspect --raw "$image" | jq -e \
-            '[.manifests[] | select(.platform.os == "linux") | .platform.architecture] | sort == ["amd64","arm64"]'
-          digest=$(docker buildx imagetools inspect \
-            "$image" --format '{{json .Manifest.Digest}}' | tr -d '"')
+          image="${REGISTRY}/${IMAGE_NAME}"
+          metadata="$RUNNER_TEMP/manifest.json"
+          docker buildx imagetools create --metadata-file "$metadata" -t "$image:sha-${SHA:0:7}" "${args[@]}"
+          digest=$(jq -er '."containerimage.descriptor".digest | select(test("^sha256:[0-9a-f]{64}$"))' "$metadata")
+          docker buildx imagetools inspect --raw "$image@$digest" | jq -e --arg sha "$SHA" '
+            .annotations["org.opencontainers.image.revision"] == $sha and
+            ([.manifests[] | select(.platform.os == "linux") | .platform.architecture] | sort == ["amd64","arm64"])'
           echo "digest=${digest}" >> "$GITHUB_OUTPUT"
 
       - name: Install cosign

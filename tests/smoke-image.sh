@@ -58,6 +58,7 @@ JSON
 
 launch() {
     docker run -d --name "$name-app" --network "$name" --ip 172.30.32.3 \
+        --health-start-interval 1s \
         --tmpfs /tmp --mount "type=bind,source=$tmp/data,target=/data" \
         -e SUPERVISOR_API=http://172.30.32.2 -e SUPERVISOR_TOKEN=synthetic-token \
         "${security[@]}" \
@@ -67,7 +68,8 @@ launch() {
 start() {
     launch
     for _ in {1..30}; do
-        if docker exec "$name-peer" curl --noproxy '*' -fsS --max-time 1 \
+        if [[ $(docker inspect --format '{{.State.Health.Status}}' "$name-app") == healthy ]] &&
+            docker exec "$name-peer" curl --noproxy '*' -fsS --max-time 1 \
             http://172.30.32.3:8080/healthz >/dev/null 2>&1; then
             return
         fi

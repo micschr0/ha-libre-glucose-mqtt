@@ -69,9 +69,9 @@ The health, stats, and discovery topics remain at the prefix level (`<prefix>/_h
 
 Each entry specifies its own `region`. Different accounts can target different regional API endpoints — useful when patients are registered in different countries. The region **must** match the account's LibreView region, not necessarily the patient's physical location.
 
-### Options that don't carry over
+### MQTT client IDs and units
 
-Two single-account options do not carry over to multi-account mode. The generated TOML hard-codes `client_id = "ha"` and does not pass `glucose_unit` to discovery — readings are always published in **mg/dL** regardless of the `glucose_unit` add-on option.
+`client_id` is the base for each source's MQTT client ID. `glucose_unit` sets the unit advertised by Home Assistant discovery for every source.
 
 ## Status API
 
