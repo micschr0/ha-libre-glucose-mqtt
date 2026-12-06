@@ -99,6 +99,10 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: bash scripts/release-notes.sh "$TAG" >/dev/null
 
+      - name: Test release-note validation
+        if: github.event_name == 'pull_request' && matrix.ha_arch == 'amd64'
+        run: bash tests/test-release-notes.sh
+
       - &install-buildx
         name: Install pinned Buildx
         run: |
