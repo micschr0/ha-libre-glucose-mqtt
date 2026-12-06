@@ -149,7 +149,8 @@ from aiohttp import ClientSession, ClientTimeout
 
 async def check_ingress():
     app = sys.argv[1]
-    client_id = "http://127.0.0.1:8123/"
+    # Core under Supervisor 2026.12 serves on port 80; 8123 is a legacy redirect.
+    client_id = "http://127.0.0.1/"
     async with ClientSession(client_id, timeout=ClientTimeout(total=30)) as client:
         async with client.post("/api/onboarding/users", json={
             "name": "Disposable QA",
@@ -178,7 +179,7 @@ async def check_ingress():
                     cookie = result["result"]["session"]
 
         assert path.startswith("/api/hassio_ingress/")
-        async with client.get(path) as response:
+        async with client.get(path, allow_redirects=False) as response:
             assert response.status == 401, response.status
         # Send the browser cookie explicitly on this loopback test client.
         async with client.get(path, headers={"Cookie": f"ingress_session={cookie}"}, allow_redirects=False) as response:
